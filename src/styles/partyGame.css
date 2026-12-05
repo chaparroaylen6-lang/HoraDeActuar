@@ -1,0 +1,189 @@
+/* src/styles/partyGame.css */
+
+@keyframes partyStagePulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scaleX(1.07);
+  }
+}
+
+@keyframes partyAvatarIdle {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-5px) scaleY(1.015);
+  }
+}
+
+@keyframes partyAvatarFeatured {
+  0%, 100% {
+    transform: translateY(-4px) scale(1.04);
+  }
+  50% {
+    transform: translateY(-13px) scale(1.07);
+  }
+}
+
+@keyframes partyCountdownPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.14) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes partyScoreFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.95);
+  }
+}
+
+@keyframes partyPanelEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes partyRecPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(188, 74, 198, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(188, 74, 198, 0);
+  }
+}
+
+/* Escenario principal con Irrigo Purple (#8B40F2), Exodus Fruit (#4B65D4) y Ultraviolet Berl (#BC4AC6) */
+.party-stage-bg {
+  background:
+    radial-gradient(circle at 50% 20%, rgba(188, 74, 198, 0.5) 0%, transparent 48%),
+    radial-gradient(circle at 80% 30%, rgba(107, 187, 246, 0.25) 0%, transparent 46%),
+    linear-gradient(170deg, #8B40F2 0%, #4B65D4 54%, #1E1347 100%);
+}
+
+.party-stage-platform {
+  background: linear-gradient(
+    180deg,
+    rgba(193, 179, 241, 0.36) 0%,
+    rgba(75, 101, 212, 0.94) 40%,
+    #1E1347 100%
+  );
+  box-shadow:
+    inset 0 4px 28px rgba(173, 241, 198, 0.25),
+    0 -14px 45px rgba(139, 64, 242, 0.45);
+}
+
+/* Foco ANNOUNCE: Jordy Blue (#6BBBF6) + Purple Sand (#C1B3F1) */
+.party-beam-announce {
+  background: linear-gradient(
+    180deg,
+    rgba(107, 187, 246, 0.36) 0%,
+    rgba(193, 179, 241, 0.1) 72%,
+    transparent 100%
+  );
+  clip-path: polygon(25% 0%, 75% 0%, 100% 100%, 0% 100%);
+  animation: partyStagePulse 3.6s ease-in-out infinite;
+}
+
+/* Foco RECORDING: Ultraviolet Berl (#BC4AC6) + Irrigo Purple (#8B40F2) */
+.party-beam-recording {
+  background: linear-gradient(
+    180deg,
+    rgba(188, 74, 198, 0.44) 0%,
+    rgba(139, 64, 242, 0.12) 72%,
+    transparent 100%
+  );
+  clip-path: polygon(25% 0%, 75% 0%, 100% 100%, 0% 100%);
+  animation: partyStagePulse 2.2s ease-in-out infinite;
+}
+
+/* Foco PLAYBACK: Mintie (#ADF1C6) + Jordy Blue (#6BBBF6) */
+.party-beam-playback {
+  background: linear-gradient(
+    180deg,
+    rgba(173, 241, 198, 0.4) 0%,
+    rgba(107, 187, 246, 0.12) 72%,
+    transparent 100%
+  );
+  clip-path: polygon(25% 0%, 75% 0%, 100% 100%, 0% 100%);
+  animation: partyStagePulse 2.8s ease-in-out infinite;
+}
+
+/* Foco WHEEL: Irrigo Purple (#8B40F2) + Mintie (#ADF1C6) */
+.party-beam-wheel {
+  background: linear-gradient(
+    180deg,
+    rgba(173, 241, 198, 0.36) 0%,
+    rgba(188, 74, 198, 0.14) 72%,
+    transparent 100%
+  );
+  clip-path: polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%);
+  animation: partyStagePulse 3s ease-in-out infinite;
+}
+
+.party-avatar-idle {
+  animation: partyAvatarIdle 3.1s ease-in-out infinite;
+}
+
+.party-avatar-featured {
+  animation: partyAvatarFeatured 1.6s ease-in-out infinite;
+}
+
+.party-countdown-pop {
+  animation: partyCountdownPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.party-score-float {
+  animation: partyScoreFloat 1.5s ease-out forwards;
+}
+
+.party-panel-enter {
+  animation: partyPanelEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.party-rec-pulse {
+  animation: partyRecPulse 1.3s infinite;
+}
+
+.party-btn-3d {
+  transition: transform 110ms ease, filter 110ms ease, box-shadow 110ms ease;
+}
+
+.party-btn-3d:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+}
+
+.party-btn-3d:active:not(:disabled) {
+  transform: translateY(3px);
+}

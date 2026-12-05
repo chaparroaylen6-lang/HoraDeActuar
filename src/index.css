@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@theme {
+  --color-irrigo-purple: #8B40F2;
+  --color-exodus-fruit: #4B65D4;
+  --color-jordy-blue: #6BBBF6;
+  --color-mintie: #ADF1C6;
+  --color-purple-sand: #C1B3F1;
+  --color-ultraviolet-berl: #BC4AC6;
+}
+
+:root {
+  --irrigo-purple: #8B40F2;
+  --exodus-fruit: #4B65D4;
+  --jordy-blue: #6BBBF6;
+  --mintie: #ADF1C6;
+  --purple-sand: #C1B3F1;
+  --ultraviolet-berl: #BC4AC6;
+
+  --surface-deep: #1E1347;
+  --surface-card: rgba(75, 101, 212, 0.26);
+  --text-on-pastel: #1B103A;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #1E1347;
+  color: #ffffff;
+  font-family: 'Nunito', 'Fredoka', 'Quicksand', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Fondo degradado principal de estudio arcade-pastel */
+.arcade-pastel-bg {
+  background:
+    radial-gradient(circle at 20% 15%, rgba(188, 74, 198, 0.42) 0%, transparent 45%),
+    radial-gradient(circle at 82% 20%, rgba(107, 187, 246, 0.34) 0%, transparent 46%),
+    radial-gradient(circle at 50% 88%, rgba(173, 241, 198, 0.16) 0%, transparent 50%),
+    linear-gradient(160deg, #8B40F2 0%, #4B65D4 52%, #231654 100%);
+}
+
+/* Plataforma curva común */
+.arcade-stage-floor {
+  background: linear-gradient(
+    180deg,
+    rgba(193, 179, 241, 0.34) 0%,
+    rgba(75, 101, 212, 0.92) 44%,
+    #231654 100%
+  );
+  border-top: 2px solid rgba(193, 179, 241, 0.55);
+  box-shadow:
+    inset 0 4px 24px rgba(173, 241, 198, 0.25),
+    0 -14px 42px rgba(139, 64, 242, 0.45);
+}
+
+/* Animación pop al cambiar rasgos en el editor de avatar */
+@keyframes avatarPop {
+  0% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-avatar-pop {
+  animation: avatarPop 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes logoFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(-0.6deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(0.6deg);
+  }
+}
+
+.animate-logo-float {
+  animation: logoFloat 3.8s ease-in-out infinite;
+}
+
+/* Botón táctil estilo videojuego 3D */
+.btn-game-3d {
+  transition: transform 110ms ease, filter 110ms ease, box-shadow 110ms ease;
+}
+
+.btn-game-3d:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+}
+
+.btn-game-3d:active:not(:disabled) {
+  transform: translateY(3px);
+}

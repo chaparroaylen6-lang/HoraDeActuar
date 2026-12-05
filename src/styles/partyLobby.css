@@ -1,0 +1,139 @@
+/* src/styles/partyLobby.css */
+
+@keyframes lobbyFloatIdle {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-6px) scaleY(1.015);
+  }
+}
+
+@keyframes lobbyReadyJump {
+  0% {
+    transform: translateY(0px) scale(1);
+  }
+  35% {
+    transform: translateY(-18px) scale(1.05);
+  }
+  70% {
+    transform: translateY(-4px) scale(0.98);
+  }
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes lobbyBubblePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.6);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(1);
+  }
+}
+
+@keyframes lobbySpotlightPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scaleX(1.06);
+  }
+}
+
+@keyframes lobbyParticleDrift {
+  0% {
+    transform: translateY(0px) rotate(0deg);
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(-28px) rotate(18deg);
+    opacity: 0.25;
+  }
+}
+
+/* Fondo del Lobby usando Irrigo Purple (#8B40F2), Exodus Fruit (#4B65D4) y Ultraviolet Berl (#BC4AC6) */
+.lobby-stage-bg {
+  background:
+    radial-gradient(circle at 50% 16%, rgba(188, 74, 198, 0.55) 0%, transparent 48%),
+    radial-gradient(circle at 18% 30%, rgba(107, 187, 246, 0.28) 0%, transparent 45%),
+    linear-gradient(170deg, #8B40F2 0%, #4B65D4 55%, #20134D 100%);
+}
+
+/* Suelo del escenario con Purple Sand (#C1B3F1) y Exodus Fruit (#4B65D4) */
+.lobby-stage-floor {
+  background: linear-gradient(
+    180deg,
+    rgba(193, 179, 241, 0.36) 0%,
+    rgba(75, 101, 212, 0.94) 45%,
+    #20134D 100%
+  );
+  box-shadow:
+    inset 0 4px 24px rgba(173, 241, 198, 0.24),
+    0 -12px 40px rgba(139, 64, 242, 0.42);
+}
+
+/* Haz de luz en espera: Jordy Blue (#6BBBF6) + Purple Sand (#C1B3F1) */
+.lobby-spotlight-beam {
+  background: linear-gradient(
+    180deg,
+    rgba(107, 187, 246, 0.32) 0%,
+    rgba(193, 179, 241, 0.1) 70%,
+    transparent 100%
+  );
+  clip-path: polygon(28% 0%, 72% 0%, 100% 100%, 0% 100%);
+  animation: lobbySpotlightPulse 4s ease-in-out infinite;
+}
+
+/* Haz de luz listo: Mintie (#ADF1C6) */
+.lobby-spotlight-ready {
+  background: linear-gradient(
+    180deg,
+    rgba(173, 241, 198, 0.42) 0%,
+    rgba(107, 187, 246, 0.12) 70%,
+    transparent 100%
+  );
+  clip-path: polygon(28% 0%, 72% 0%, 100% 100%, 0% 100%);
+  animation: lobbySpotlightPulse 3s ease-in-out infinite;
+}
+
+.lobby-avatar-idle {
+  animation: lobbyFloatIdle 3.2s ease-in-out infinite;
+}
+
+.lobby-avatar-ready {
+  animation: lobbyReadyJump 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lobby-bubble-pop {
+  animation: lobbyBubblePop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.lobby-particle {
+  animation: lobbyParticleDrift 5s ease-in-out infinite;
+}
+
+.lobby-btn-3d {
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+}
+
+.lobby-btn-3d:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+}
+
+.lobby-btn-3d:active:not(:disabled) {
+  transform: translateY(3px);
+}
