@@ -43,7 +43,7 @@ export function PartyLobby({
   players = [],
   localPlayerId,
   hostId,
-  maxPlayers = 6,
+  maxPlayers = 10,
   minPlayersToStart = 2,
   settings = { totalRounds: 4, recordSeconds: 12, wheelEnabled: true },
   audioPool: externalAudioPool,

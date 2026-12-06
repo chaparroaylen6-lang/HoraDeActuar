@@ -419,7 +419,7 @@ export default function App() {
         players={players}
         localPlayerId={session.playerId}
         hostId={hostId}
-        maxPlayers={6}
+        maxPlayers={10}
         minPlayersToStart={1}
         settings={{ ...settings, gameMode }}
         onToggleReady={handleToggleReady}
