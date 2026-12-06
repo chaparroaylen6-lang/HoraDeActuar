@@ -16,21 +16,35 @@ import {
   RefreshCw,
   Award,
   AlertCircle,
+  SkipForward,
+  Upload,
+  FileText,
+  X,
 } from 'lucide-react';
 import {
   REACTION_OPTIONS,
   pickSharedRoundChallenge,
   uploadImitationTake,
+  uploadCustomChallengeAudio,
   cleanupImitationRoomStorage,
   computeRoundResults,
 } from '../../utils/imitationGameLogic';
-import { getAudioDurationSec } from '../../utils/defaultAudios';
+import {
+  IMITATION_CATEGORIES,
+  buildDefaultAudioPool,
+  getAudioDurationSec,
+} from '../../utils/defaultAudios';
 import '../../styles/imitationMode.css';
 
-/**
- * Renderiza el avatar del jugador de forma segura tanto si es un objeto
- * personalizado de Hora de Actuar como si es una URL o iniciales.
- */
+const POST_AUDIO_REACTION_DELAY_MS = 3000;
+
+function formatRoundTimer(totalSec) {
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
   const initials = (name || 'J').slice(0, 2).toUpperCase();
 
@@ -54,21 +68,15 @@ function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
         style={{ background: bg }}
       >
         <svg viewBox="0 0 80 80" className="h-full w-full">
-          {/* Pelo trasero */}
           <circle cx="40" cy="34" r="21" fill={hair} />
-          {/* Cuerpo / Remera */}
           <path d="M16 78 C16 58, 64 58, 64 78 Z" fill={shirt} />
-          {/* Cabeza */}
           <circle cx="40" cy="37" r="16" fill={skin} />
-          {/* Flequillo */}
           <path
             d="M24 33 C26 19, 54 19, 56 33 C50 26, 30 26, 24 33 Z"
             fill={hair}
           />
-          {/* Ojos */}
           <circle cx="34" cy="37" r="2.3" fill="#150C34" />
           <circle cx="46" cy="37" r="2.3" fill="#150C34" />
-          {/* Sonrisa */}
           <path
             d="M35 43 Q40 48 45 43"
             stroke="#150C34"
@@ -88,13 +96,6 @@ function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
   );
 }
 
-function formatRoundTimer(totalSec) {
-  if (totalSec < 60) return `${totalSec}s`;
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return `${mins}:${String(secs).padStart(2, '0')}`;
-}
-
 export function ImitationGameRoom({
   roomCode,
   players = [],
@@ -109,15 +110,17 @@ export function ImitationGameRoom({
   onGameEnd,
   onLeaveRoom,
 }) {
-  const catalog = useMemo(
-    () => (soundCatalog.length > 0 ? soundCatalog : initialAudios),
-    [soundCatalog, initialAudios]
-  );
+  const [roomCustomAudios, setRoomCustomAudios] = useState([]);
+
+  const catalog = useMemo(() => {
+    const base = soundCatalog.length > 0 ? soundCatalog : initialAudios;
+    return buildDefaultAudioPool([...roomCustomAudios, ...base]);
+  }, [roomCustomAudios, soundCatalog, initialAudios]);
 
   const totalRounds = Math.max(1, Number(settings.totalRounds) || 4);
   const votingEnabled = settings.votingEnabled !== false;
 
-  // Fases de cada ronda: 'RECORDING' | 'PLAYBACK' | 'VOTING' | 'RESULTS' | 'SUMMARY'
+  // Fases: 'RECORDING' | 'PLAYBACK' | 'VOTING' | 'RESULTS' | 'SUMMARY'
   const [phase, setPhase] = useState('RECORDING');
   const [roundIndex, setRoundIndex] = useState(0);
   const [challenge, setChallenge] = useState(null);
@@ -127,13 +130,11 @@ export function ImitationGameRoom({
   const [secondsLeft, setSecondsLeft] = useState(60);
 
   // Estados en vivo de los jugadores en la ronda
-  // { [playerId]: 'pending' | 'recording' | 'confirmed' }
   const [playerStatuses, setPlayerStatuses] = useState({});
-  // { [playerId]: { playerId, playerName, playerAvatar, audioUrl, duration, skipped } }
   const [submissions, setSubmissions] = useState({});
 
   // Grabación local del jugador
-  const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'ready' | 'denied'
+  const [micPermission, setMicPermission] = useState('idle');
   const [micError, setMicError] = useState('');
   const [isRecordingLocal, setIsRecordingLocal] = useState(false);
   const [micVolume, setMicVolume] = useState(0);
@@ -144,18 +145,30 @@ export function ImitationGameRoom({
   const [isSubmittingTake, setIsSubmittingTake] = useState(false);
   const [hasConfirmedTake, setHasConfirmedTake] = useState(false);
 
+  // Modal de importación de audio con transcripción
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [importTitle, setImportTitle] = useState('');
+  const [importCategory, setImportCategory] = useState('Frases graciosas');
+  const [importTranscript, setImportTranscript] = useState('');
+  const [useImportedImmediately, setUseImportedImmediately] = useState(true);
+  const [isUploadingCustom, setIsUploadingCustom] = useState(false);
+  const [importError, setImportError] = useState('');
+
   // Fase de reproducción grupal ('PLAYBACK')
   const [playbackQueue, setPlaybackQueue] = useState([]);
   const [currentPlaybackIndex, setCurrentPlaybackIndex] = useState(0);
   const [playbackProgress, setPlaybackProgress] = useState(0);
+  const [isGroupAudioPlaying, setIsGroupAudioPlaying] = useState(false);
+  const [isPostAudioReactionDelay, setIsPostAudioReactionDelay] = useState(false);
   const [reactions, setReactions] = useState([]);
   const [floatingBubbles, setFloatingBubbles] = useState([]);
   const [miniMessage, setMiniMessage] = useState('');
 
   // Fase de votación y resultados
-  const [votes, setVotes] = useState({}); // { [voterId]: targetPlayerId }
+  const [votes, setVotes] = useState({});
   const [votingEndsAt, setVotingEndsAt] = useState(null);
-  const [votingSecondsLeft, setVotingSecondsLeft] = useState(15);
+  const [votingSecondsLeft, setVotingSecondsLeft] = useState(18);
   const [roundResults, setRoundResults] = useState([]);
   const [replayingResultPlayerId, setReplayingResultPlayerId] = useState(null);
 
@@ -177,6 +190,29 @@ export function ImitationGameRoom({
   const processedEventRef = useRef(null);
   const autoAdvanceTimerRef = useRef(null);
   const hasBootstrappedRef = useRef(false);
+  // Candado que evita que un audio se vuelva a disparar cuando alguien reacciona
+  const startedPlaybackTurnKeyRef = useRef('');
+
+  const latestDataRef = useRef({
+    playbackQueue,
+    reactions,
+    totalScores,
+    matchHistory,
+    roundIndex,
+    challenge,
+    votingEnabled,
+    playersCount: players.length,
+  });
+  latestDataRef.current = {
+    playbackQueue,
+    reactions,
+    totalScores,
+    matchHistory,
+    roundIndex,
+    challenge,
+    votingEnabled,
+    playersCount: players.length,
+  };
 
   const stopAllAudios = useCallback(() => {
     [refAudioRef, localPreviewAudioRef, groupAudioRef, resultPreviewAudioRef].forEach(
@@ -189,10 +225,11 @@ export function ImitationGameRoom({
     );
     setIsPlayingReference(false);
     setIsPlayingLocalTake(false);
+    setIsGroupAudioPlaying(false);
+    setIsPostAudioReactionDelay(false);
     setReplayingResultPlayerId(null);
   }, []);
 
-  // Limpieza al desmontar
   useEffect(() => {
     return () => {
       stopAllAudios();
@@ -208,10 +245,10 @@ export function ImitationGameRoom({
     };
   }, [stopAllAudios]);
 
-  // Reiniciar estado local para una ronda nueva
   const resetLocalRoundState = useCallback(
     (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds) => {
       stopAllAudios();
+      startedPlaybackTurnKeyRef.current = '';
       if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
 
       if (mediaRecorderRef.current?.state === 'recording') {
@@ -239,6 +276,8 @@ export function ImitationGameRoom({
       setPlaybackQueue([]);
       setCurrentPlaybackIndex(0);
       setPlaybackProgress(0);
+      setIsGroupAudioPlaying(false);
+      setIsPostAudioReactionDelay(false);
       setReactions([]);
       setFloatingBubbles([]);
       setMiniMessage('');
@@ -250,10 +289,11 @@ export function ImitationGameRoom({
     [stopAllAudios]
   );
 
-  // El anfitrión inicia una ronda y envía el MISMO desafío a todos
+  // El anfitrión inicia una ronda (o fuerza un desafío específico)
   const startNewRoundAsHost = useCallback(
-    async (targetRoundIndex, currentUsedIds = []) => {
-      const chosen = pickSharedRoundChallenge(catalog, currentUsedIds);
+    async (targetRoundIndex, currentUsedIds = [], forcedChallenge = null) => {
+      const chosen =
+        forcedChallenge || pickSharedRoundChallenge(catalog, currentUsedIds);
       if (!chosen) return;
 
       const realDuration = await getAudioDurationSec(chosen.url);
@@ -263,7 +303,9 @@ export function ImitationGameRoom({
         Math.ceil(realDuration) + 15
       );
       const endsAt = Date.now() + roundDuration * 1000;
-      const nextUsed = [...currentUsedIds, chosen.id];
+      const nextUsed = currentUsedIds.includes(chosen.id)
+        ? currentUsedIds
+        : [...currentUsedIds, chosen.id];
 
       resetLocalRoundState(
         targetRoundIndex,
@@ -285,7 +327,6 @@ export function ImitationGameRoom({
     [catalog, settings.recordSeconds, totalRounds, resetLocalRoundState, broadcastEvent]
   );
 
-  // Arranque inicial de la partida
   useEffect(() => {
     if (hasBootstrappedRef.current) return;
     hasBootstrappedRef.current = true;
@@ -299,7 +340,6 @@ export function ImitationGameRoom({
     }
   }, [amIHost, startNewRoundAsHost, broadcastEvent, localPlayerId]);
 
-  // Disparar burbuja flotante animada cuando entra una reacción
   const spawnFloatingBubble = useCallback((reactionItem) => {
     const bubbleId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const leftOffset = 15 + Math.floor(Math.random() * 65);
@@ -338,6 +378,7 @@ export function ImitationGameRoom({
         roundResults,
         totalScores,
         matchHistory,
+        roomCustomAudios,
       });
     }
 
@@ -361,6 +402,16 @@ export function ImitationGameRoom({
       if (data.roundResults) setRoundResults(data.roundResults);
       if (data.totalScores) setTotalScores(data.totalScores);
       if (data.matchHistory) setMatchHistory(data.matchHistory);
+      if (Array.isArray(data.roomCustomAudios)) {
+        setRoomCustomAudios(data.roomCustomAudios);
+      }
+    }
+
+    if (type === 'IMITATION_CUSTOM_AUDIO_ADDED' && data?.audioEntry) {
+      setRoomCustomAudios((prev) => {
+        if (prev.some((a) => a.id === data.audioEntry.id)) return prev;
+        return [data.audioEntry, ...prev];
+      });
     }
 
     if (type === 'IMITATION_ROUND_START' && data?.challenge) {
@@ -395,6 +446,7 @@ export function ImitationGameRoom({
 
     if (type === 'IMITATION_START_PLAYBACK' && data?.queue) {
       stopAllAudios();
+      startedPlaybackTurnKeyRef.current = '';
       setPlaybackQueue(data.queue);
       setCurrentPlaybackIndex(0);
       setPlaybackProgress(0);
@@ -402,13 +454,39 @@ export function ImitationGameRoom({
     }
 
     if (type === 'IMITATION_PLAY_ITEM' && typeof data?.itemIndex === 'number') {
+      setIsPostAudioReactionDelay(false);
       setCurrentPlaybackIndex(data.itemIndex);
       setPlaybackProgress(0);
     }
 
     if (type === 'IMITATION_REACTION' && data?.reaction) {
-      setReactions((prev) => [...prev, data.reaction]);
-      spawnFloatingBubble(data.reaction);
+      const incoming = data.reaction;
+      setReactions((prev) => {
+        // Exigir máximo 1 reacción emoji y 1 mini-mensaje por ronda y persona
+        const isDuplicateEmoji =
+          incoming.emoji &&
+          incoming.emoji !== '💬' &&
+          prev.some(
+            (r) =>
+              r.roundIndex === incoming.roundIndex &&
+              r.targetPlayerId === incoming.targetPlayerId &&
+              r.senderId === incoming.senderId &&
+              r.emoji &&
+              r.emoji !== '💬'
+          );
+        const isDuplicateMsg =
+          Boolean(incoming.message) &&
+          prev.some(
+            (r) =>
+              r.roundIndex === incoming.roundIndex &&
+              r.targetPlayerId === incoming.targetPlayerId &&
+              r.senderId === incoming.senderId &&
+              Boolean(r.message)
+          );
+        if (isDuplicateEmoji || isDuplicateMsg) return prev;
+        return [...prev, incoming];
+      });
+      spawnFloatingBubble(incoming);
     }
 
     if (type === 'IMITATION_START_VOTING' && data) {
@@ -458,12 +536,73 @@ export function ImitationGameRoom({
     roundResults,
     totalScores,
     matchHistory,
+    roomCustomAudios,
     localPlayerId,
     broadcastEvent,
     resetLocalRoundState,
     stopAllAudios,
     spawnFloatingBubble,
   ]);
+
+  // ==========================================================================
+  // IMPORTAR AUDIO CON TRANSCRIPCIÓN PERSONALIZADA
+  // ==========================================================================
+  const handleSelectImportFile = (e) => {
+    const file = e.target.files?.[0];
+    setImportError('');
+    if (!file) {
+      setImportFile(null);
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      setImportError('El audio es muy pesado (máximo 12 MB).');
+      return;
+    }
+    setImportFile(file);
+    if (!importTitle.trim()) {
+      setImportTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
+  };
+
+  const handleUploadCustomAudioSubmit = async (e) => {
+    e.preventDefault();
+    if (!importFile || isUploadingCustom) return;
+    setImportError('');
+    setIsUploadingCustom(true);
+
+    try {
+      const created = await uploadCustomChallengeAudio({
+        file: importFile,
+        title: importTitle,
+        category: importCategory,
+        transcript: importTranscript,
+        roomCode,
+        uploaderName: currentPlayer.name,
+      });
+
+      if (!created) {
+        setImportError('No se pudo procesar el archivo de audio.');
+        setIsUploadingCustom(false);
+        return;
+      }
+
+      setRoomCustomAudios((prev) => [created, ...prev]);
+      broadcastEvent('IMITATION_CUSTOM_AUDIO_ADDED', { audioEntry: created });
+
+      if (amIHost && useImportedImmediately) {
+        await startNewRoundAsHost(roundIndex, usedAudioIds, created);
+      }
+
+      setImportFile(null);
+      setImportTitle('');
+      setImportTranscript('');
+      setIsImportModalOpen(false);
+    } catch {
+      setImportError('Ocurrió un error al subir el audio.');
+    } finally {
+      setIsUploadingCustom(false);
+    }
+  };
 
   // ==========================================================================
   // FASE 1: CONTROLES DE ESCUCHA Y GRABACIÓN DE IMITACIÓN
@@ -509,7 +648,6 @@ export function ImitationGameRoom({
 
       setMicPermission('ready');
 
-      // Analizador de nivel de micrófono
       if (!audioCtxRef.current) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         audioCtxRef.current = new AudioCtx();
@@ -719,53 +857,78 @@ export function ImitationGameRoom({
     handleConfirmImitation,
   ]);
 
-  // El anfitrión detecta cuando TODOS los jugadores conectados confirmaron su imitación
+  const launchGroupPlaybackAsHost = useCallback(() => {
+    if (!amIHost) return;
+    const orderedQueue = players.map((p) => {
+      const existing = submissions[p.id];
+      if (existing) {
+        return {
+          ...existing,
+          playerName: p.name,
+          playerAvatar: p.avatar,
+        };
+      }
+      return {
+        roundIndex,
+        playerId: p.id,
+        playerName: p.name,
+        playerAvatar: p.avatar,
+        audioUrl: '',
+        duration: 3,
+        skipped: true,
+      };
+    });
+
+    stopAllAudios();
+    startedPlaybackTurnKeyRef.current = '';
+    setPlaybackQueue(orderedQueue);
+    setCurrentPlaybackIndex(0);
+    setPlaybackProgress(0);
+    setPhase('PLAYBACK');
+    broadcastEvent('IMITATION_START_PLAYBACK', { queue: orderedQueue });
+  }, [amIHost, players, submissions, roundIndex, stopAllAudios, broadcastEvent]);
+
   useEffect(() => {
     if (!amIHost || phase !== 'RECORDING' || players.length === 0) return;
 
     const allConnectedDone = players.every((p) => Boolean(submissions[p.id]));
     if (!allConnectedDone) return;
 
-    // Construir cola ordenada determinista
-    const orderedQueue = players.map((p) => {
-      const sub = submissions[p.id];
-      return {
-        ...sub,
-        playerName: p.name,
-        playerAvatar: p.avatar,
-      };
-    });
-
     const timer = setTimeout(() => {
-      stopAllAudios();
-      setPlaybackQueue(orderedQueue);
-      setCurrentPlaybackIndex(0);
-      setPlaybackProgress(0);
-      setPhase('PLAYBACK');
-      broadcastEvent('IMITATION_START_PLAYBACK', { queue: orderedQueue });
-    }, 700);
+      launchGroupPlaybackAsHost();
+    }, 650);
 
     return () => clearTimeout(timer);
-  }, [amIHost, phase, players, submissions, stopAllAudios, broadcastEvent]);
+  }, [amIHost, phase, players, submissions, launchGroupPlaybackAsHost]);
 
   // ==========================================================================
-  // FASE 2: REPRODUCCIÓN GRUPAL SECUENCIAL ("¡HORA DE LAS IMITACIONES!")
+  // FASE 2: REPRODUCCIÓN GRUPAL SECUENCIAL CON 3s DE DELAY POST-AUDIO
   // ==========================================================================
   const currentPlaybackItem = playbackQueue[currentPlaybackIndex] || null;
 
   const advancePlaybackOrFinish = useCallback(
     (completedIndex) => {
       if (!amIHost) return;
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      setIsPostAudioReactionDelay(false);
+
+      const snapshot = latestDataRef.current;
       const nextIdx = completedIndex + 1;
 
-      if (nextIdx < playbackQueue.length) {
+      if (nextIdx < snapshot.playbackQueue.length) {
         setCurrentPlaybackIndex(nextIdx);
         setPlaybackProgress(0);
         broadcastEvent('IMITATION_PLAY_ITEM', { itemIndex: nextIdx });
       } else {
-        // Terminaron todas las imitaciones -> Votación o Resultados
-        const validCount = playbackQueue.filter((i) => !i.skipped && i.audioUrl).length;
-        if (votingEnabled && players.length > 1 && validCount > 1) {
+        const validCount = snapshot.playbackQueue.filter(
+          (i) => !i.skipped && i.audioUrl
+        ).length;
+
+        if (
+          snapshot.votingEnabled &&
+          snapshot.playersCount > 1 &&
+          validCount > 1
+        ) {
           const vEndsAt = Date.now() + 18000;
           setVotes({});
           setVotingEndsAt(vEndsAt);
@@ -773,19 +936,19 @@ export function ImitationGameRoom({
           broadcastEvent('IMITATION_START_VOTING', { votingEndsAt: vEndsAt });
         } else {
           const results = computeRoundResults({
-            submissions: playbackQueue,
-            reactions,
+            submissions: snapshot.playbackQueue,
+            reactions: snapshot.reactions,
             votes: {},
           });
-          const nextTotals = { ...totalScores };
+          const nextTotals = { ...snapshot.totalScores };
           results.forEach((r) => {
             nextTotals[r.playerId] = (nextTotals[r.playerId] || 0) + r.roundScore;
           });
           const nextHistory = [
-            ...matchHistory,
+            ...snapshot.matchHistory,
             {
-              roundIndex,
-              challenge,
+              roundIndex: snapshot.roundIndex,
+              challenge: snapshot.challenge,
               results,
             },
           ];
@@ -801,34 +964,31 @@ export function ImitationGameRoom({
         }
       }
     },
-    [
-      amIHost,
-      playbackQueue,
-      votingEnabled,
-      players.length,
-      reactions,
-      totalScores,
-      matchHistory,
-      roundIndex,
-      challenge,
-      broadcastEvent,
-    ]
+    [amIHost, broadcastEvent]
   );
 
-  // Reproducir automáticamente cada grabación en el turno correspondiente
+  // Dispara el audio UNA sola vez por turno (inmune a re-renders por reacciones)
   useEffect(() => {
     if (phase !== 'PLAYBACK' || !currentPlaybackItem) return;
 
+    const turnKey = `${roundIndex}-${currentPlaybackIndex}-${currentPlaybackItem.playerId}`;
+    if (startedPlaybackTurnKeyRef.current === turnKey) {
+      return;
+    }
+    startedPlaybackTurnKeyRef.current = turnKey;
+
     if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
     setPlaybackProgress(0);
+    setIsGroupAudioPlaying(false);
+    setIsPostAudioReactionDelay(false);
 
-    // Si el jugador no grabó nada (skipped), mostrar tarjeta 2.5s y avanzar
     if (currentPlaybackItem.skipped || !currentPlaybackItem.audioUrl) {
       setPlaybackProgress(100);
+      setIsPostAudioReactionDelay(true);
       if (amIHost) {
         autoAdvanceTimerRef.current = setTimeout(() => {
           advancePlaybackOrFinish(currentPlaybackIndex);
-        }, 2500);
+        }, POST_AUDIO_REACTION_DELAY_MS);
       }
       return;
     }
@@ -839,45 +999,104 @@ export function ImitationGameRoom({
     audio.src = currentPlaybackItem.audioUrl;
     audio.currentTime = 0;
 
-    const handleEnded = () => {
+    audio.onplay = () => {
+      setIsGroupAudioPlaying(true);
+      setIsPostAudioReactionDelay(false);
+    };
+    audio.onpause = () => {
+      setIsGroupAudioPlaying(false);
+    };
+    audio.onended = () => {
+      setIsGroupAudioPlaying(false);
       setPlaybackProgress(100);
+      setIsPostAudioReactionDelay(true);
       if (amIHost) {
         autoAdvanceTimerRef.current = setTimeout(() => {
           advancePlaybackOrFinish(currentPlaybackIndex);
-        }, 1600);
+        }, POST_AUDIO_REACTION_DELAY_MS);
+      }
+    };
+    audio.onerror = () => {
+      setIsGroupAudioPlaying(false);
+      setIsPostAudioReactionDelay(true);
+      if (amIHost) {
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          advancePlaybackOrFinish(currentPlaybackIndex);
+        }, POST_AUDIO_REACTION_DELAY_MS);
       }
     };
 
-    audio.onended = handleEnded;
     audio.play().catch(() => {
-      // Si el navegador bloquea autoplay, el anfitrión igual avanza por tiempo
+      setIsGroupAudioPlaying(false);
       if (amIHost) {
-        const waitMs = Math.max(3000, (currentPlaybackItem.duration || 5) * 1000 + 1500);
+        const waitMs =
+          Math.max(2000, (currentPlaybackItem.duration || 4) * 1000) +
+          POST_AUDIO_REACTION_DELAY_MS;
         autoAdvanceTimerRef.current = setTimeout(() => {
           advancePlaybackOrFinish(currentPlaybackIndex);
         }, waitMs);
       }
     });
+  }, [
+    phase,
+    roundIndex,
+    currentPlaybackIndex,
+    currentPlaybackItem,
+    amIHost,
+    advancePlaybackOrFinish,
+  ]);
 
-    // Respaldo de seguridad por si onended no dispara en algún dispositivo móvil
-    if (amIHost) {
-      const safetyMs = Math.max(5000, (currentPlaybackItem.duration || 8) * 1000 + 4000);
-      const safetyTimer = setTimeout(() => {
-        advancePlaybackOrFinish(currentPlaybackIndex);
-      }, safetyMs);
-      return () => {
-        clearTimeout(safetyTimer);
-        if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-      };
-    }
-
-    return () => {
-      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+  const handleManualReplayGroupAudio = () => {
+    const audio = groupAudioRef.current;
+    if (!audio || !currentPlaybackItem?.audioUrl || isGroupAudioPlaying) return;
+    // Evitar que al terminar una repetición manual vuelva a programar otro avance
+    audio.onended = () => {
+      setIsGroupAudioPlaying(false);
+      setPlaybackProgress(100);
     };
-  }, [phase, currentPlaybackIndex, currentPlaybackItem, amIHost, advancePlaybackOrFinish]);
+    audio.currentTime = 0;
+    audio
+      .play()
+      .then(() => setIsGroupAudioPlaying(true))
+      .catch(() => setIsGroupAudioPlaying(false));
+  };
+
+  // Verificar si el jugador local ya reaccionó o mandó mensaje a ESTA persona en ESTA ronda
+  const myReactionForCurrentTarget = useMemo(() => {
+    if (!currentPlaybackItem) return null;
+    return (
+      reactions.find(
+        (r) =>
+          r.roundIndex === roundIndex &&
+          r.targetPlayerId === currentPlaybackItem.playerId &&
+          r.senderId === localPlayerId &&
+          r.emoji &&
+          r.emoji !== '💬'
+      ) || null
+    );
+  }, [reactions, roundIndex, currentPlaybackItem, localPlayerId]);
+
+  const myMessageForCurrentTarget = useMemo(() => {
+    if (!currentPlaybackItem) return null;
+    return (
+      reactions.find(
+        (r) =>
+          r.roundIndex === roundIndex &&
+          r.targetPlayerId === currentPlaybackItem.playerId &&
+          r.senderId === localPlayerId &&
+          Boolean(r.message)
+      ) || null
+    );
+  }, [reactions, roundIndex, currentPlaybackItem, localPlayerId]);
 
   const handleSendReaction = (option, customText = '') => {
     if (!currentPlaybackItem) return;
+
+    // Bloquear si ya reaccionó con emoji a esta persona en esta ronda
+    if (option && myReactionForCurrentTarget) return;
+    // Bloquear si ya envió mini-mensaje a esta persona en esta ronda
+    if (!option && customText && myMessageForCurrentTarget) return;
+
     const reaction = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       roundIndex,
@@ -896,7 +1115,7 @@ export function ImitationGameRoom({
 
   const handleSendMiniMessage = (e) => {
     e.preventDefault();
-    if (!miniMessage.trim()) return;
+    if (!miniMessage.trim() || myMessageForCurrentTarget) return;
     handleSendReaction(null, miniMessage);
     setMiniMessage('');
   };
@@ -974,7 +1193,6 @@ export function ImitationGameRoom({
     return () => clearInterval(timer);
   }, [phase, votingEndsAt, amIHost, finalizeRoundResultsAsHost]);
 
-  // Si todos los jugadores conectados ya votaron, revelar resultados al instante
   useEffect(() => {
     if (!amIHost || phase !== 'VOTING' || players.length === 0) return;
     const allVoted = players.every((p) => Boolean(votes[p.id]));
@@ -1029,7 +1247,6 @@ export function ImitationGameRoom({
       score: totalScores[p.id] || 0,
     }));
 
-    // Buscar el clip con más puntaje de toda la partida para el podio
     let bestClip = null;
     let bestScore = -1;
     matchHistory.forEach((h) => {
@@ -1052,19 +1269,22 @@ export function ImitationGameRoom({
     });
   };
 
-  // ==========================================================================
-  // RENDERIZADO POR FASES
-  // ==========================================================================
   const currentItemReactions = useMemo(() => {
     if (!currentPlaybackItem) return [];
     return reactions.filter(
-      (r) => r.targetPlayerId === currentPlaybackItem.playerId
+      (r) =>
+        r.roundIndex === roundIndex &&
+        r.targetPlayerId === currentPlaybackItem.playerId
     );
-  }, [reactions, currentPlaybackItem]);
+  }, [reactions, roundIndex, currentPlaybackItem]);
+
+  const confirmedPlayersCount = useMemo(
+    () => players.filter((p) => Boolean(submissions[p.id])).length,
+    [players, submissions]
+  );
 
   return (
     <div className="mimic-stage-shell">
-      {/* Elementos de audio ocultos controlados por React */}
       <audio
         ref={refAudioRef}
         src={challenge?.url || ''}
@@ -1089,7 +1309,7 @@ export function ImitationGameRoom({
         onEnded={() => setReplayingResultPlayerId(null)}
       />
 
-      {/* Cabecera superior con progreso de rondas */}
+      {/* Barra superior */}
       <header className="mimic-topbar">
         <div className="mimic-round-pill">
           <Sparkles className="h-4 w-4 text-[#FFD166]" />
@@ -1111,23 +1331,146 @@ export function ImitationGameRoom({
           </div>
         )}
 
-        {onLeaveRoom && (
-          <button
-            type="button"
-            className="mimic-btn-ghost mimic-btn-sm"
-            onClick={onLeaveRoom}
-          >
-            Salir
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {phase === 'RECORDING' && (
+            <button
+              type="button"
+              className="mimic-btn-ghost mimic-btn-sm"
+              onClick={() => setIsImportModalOpen(true)}
+            >
+              <Upload className="h-4 w-4 text-[#ADF1C6]" />
+              <span>Importar audio</span>
+            </button>
+          )}
+
+          {onLeaveRoom && (
+            <button
+              type="button"
+              className="mimic-btn-ghost mimic-btn-sm"
+              onClick={onLeaveRoom}
+            >
+              Salir
+            </button>
+          )}
+        </div>
       </header>
 
       {/* ====================================================================
-          1. FASE DE IMITACIÓN (TODOS ESCUCHAN EL MISMO AUDIO Y GRABAN)
+          MODAL: IMPORTAR AUDIO CON TRANSCRIPCIÓN
+         ==================================================================== */}
+      {isImportModalOpen && (
+        <div className="mimic-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="mimic-modal-card mimic-fade-in">
+            <div className="mimic-modal-header">
+              <h3>🎵 Importar audio con transcripción</h3>
+              <button
+                type="button"
+                className="mimic-btn-ghost mimic-btn-sm"
+                onClick={() => setIsImportModalOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUploadCustomAudioSubmit} className="mimic-modal-form">
+              {importError && (
+                <div className="mimic-alert-error">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{importError}</span>
+                </div>
+              )}
+
+              <label className="mimic-field-label">
+                <span>Archivo de audio (.mp3, .wav, .ogg, .m4a)</span>
+                <input
+                  type="file"
+                  accept="audio/*"
+                  required
+                  onChange={handleSelectImportFile}
+                  className="mimic-file-input"
+                />
+              </label>
+
+              <label className="mimic-field-label">
+                <span>Título del desafío</span>
+                <input
+                  type="text"
+                  maxLength={70}
+                  required
+                  value={importTitle}
+                  onChange={(e) => setImportTitle(e.target.value)}
+                  placeholder="Ej: ¡No puede ser!"
+                  className="mimic-text-input"
+                />
+              </label>
+
+              <label className="mimic-field-label">
+                <span>Categoría</span>
+                <select
+                  value={importCategory}
+                  onChange={(e) => setImportCategory(e.target.value)}
+                  className="mimic-text-input"
+                >
+                  {IMITATION_CATEGORIES.filter((c) => c !== 'Todas').map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="mimic-field-label">
+                <span>📝 Transcripción (escribí lo que dice el audio)</span>
+                <textarea
+                  rows={3}
+                  maxLength={240}
+                  value={importTranscript}
+                  onChange={(e) => setImportTranscript(e.target.value)}
+                  placeholder="Escribí acá la frase o sonidos del audio para que todos puedan leerlo al imitar..."
+                  className="mimic-text-input"
+                />
+              </label>
+
+              {amIHost && (
+                <label className="mimic-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={useImportedImmediately}
+                    onChange={(e) => setUseImportedImmediately(e.target.checked)}
+                  />
+                  <span>Usar este audio en la ronda actual ahora mismo</span>
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  className="mimic-btn-ghost"
+                  onClick={() => setIsImportModalOpen(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="mimic-btn-3d mimic-btn-mint"
+                  disabled={!importFile || isUploadingCustom}
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>
+                    {isUploadingCustom ? 'Subiendo...' : 'Guardar y compartir'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          1. FASE DE IMITACIÓN
          ==================================================================== */}
       {phase === 'RECORDING' && (
         <main className="mimic-main-container mimic-fade-in">
-          {/* Tarjeta del desafío compartido */}
           <section
             className="mimic-challenge-card"
             style={{ '--challenge-accent': challenge?.color || '#6BBBF6' }}
@@ -1144,6 +1487,11 @@ export function ImitationGameRoom({
                 <span className="mimic-duration-chip">
                   ⏱ {challengeDuration.toFixed(1)}s
                 </span>
+                {challenge?.uploadedBy && (
+                  <span className="mimic-duration-chip">
+                    Subido por {challenge.uploadedBy}
+                  </span>
+                )}
               </div>
 
               <h1 className="mimic-challenge-title">
@@ -1153,6 +1501,17 @@ export function ImitationGameRoom({
                 {challenge?.description ||
                   'Escuchá el audio original y grabá tu mejor imitación.'}
               </p>
+
+              {/* Transcripción del desafío */}
+              {challenge?.transcript && (
+                <div className="mimic-transcript-box">
+                  <div className="mimic-transcript-header">
+                    <FileText className="h-4 w-4 text-[#FFD166]" />
+                    <span>Transcripción:</span>
+                  </div>
+                  <p className="mimic-transcript-text">“{challenge.transcript}”</p>
+                </div>
+              )}
 
               <button
                 type="button"
@@ -1173,7 +1532,6 @@ export function ImitationGameRoom({
             </div>
           </section>
 
-          {/* Cabina de grabación personal */}
           <section className="mimic-recorder-card">
             {micError && (
               <div className="mimic-alert-error">
@@ -1189,8 +1547,8 @@ export function ImitationGameRoom({
                 </div>
                 <h3>¡Tu imitación quedó guardada!</h3>
                 <p>
-                  Esperando a que los demás terminen para escuchar todas las
-                  versiones juntos...
+                  Listos: <strong>{confirmedPlayersCount}</strong> de{' '}
+                  <strong>{players.length}</strong> jugadores. Esperando al resto...
                 </p>
               </div>
             ) : (
@@ -1219,22 +1577,21 @@ export function ImitationGameRoom({
                   )}
                 </div>
 
-                {/* Indicador visual de grabación y volumen */}
                 <div className="mimic-meter-wrapper">
                   <div className="mimic-meter-status">
                     {isRecordingLocal ? (
                       <span className="text-[#FF6B6B] font-black">
-                        ● GRABANDO TU VOZ...
+                        ● GRABANDO TU VOZ... (tocá Detener cuando termines)
                       </span>
                     ) : localTakeUrl ? (
                       <span className="text-[#ADF1C6] font-bold">
-                        ✓ Toma lista para escuchar o confirmar
+                        ✓ Toma lista — apretá el botón verde para enviarla
                       </span>
                     ) : (
                       <span className="text-[#C1B3F1]">
                         {micPermission === 'ready'
                           ? 'Micrófono listo'
-                          : 'Presioná grabar para activar tu micrófono'}
+                          : '1. Escuchá el audio · 2. Grabá tu voz · 3. Confirmá'}
                       </span>
                     )}
                   </div>
@@ -1246,7 +1603,6 @@ export function ImitationGameRoom({
                   </div>
                 </div>
 
-                {/* Escuchar toma propia y Confirmar */}
                 {localTakeUrl && !isRecordingLocal && (
                   <div className="mimic-preview-actions">
                     <button
@@ -1282,17 +1638,27 @@ export function ImitationGameRoom({
                       <Check className="h-5 w-5" />
                       <span>
                         {isSubmittingTake
-                          ? 'Guardando...'
-                          : '¡Confirmar imitación!'}
+                          ? 'Enviando...'
+                          : '¡Confirmar y enviar imitación!'}
                       </span>
                     </button>
                   </div>
+                )}
+
+                {!isRecordingLocal && (
+                  <button
+                    type="button"
+                    className="mimic-btn-ghost mimic-btn-sm"
+                    disabled={isSubmittingTake}
+                    onClick={() => handleConfirmImitation(null, true)}
+                  >
+                    Omitir esta ronda (sin micrófono)
+                  </button>
                 )}
               </>
             )}
           </section>
 
-          {/* Estado de todos los participantes en vivo */}
           <section className="mimic-players-status-grid">
             {players.map((p) => {
               const status = submissions[p.id]
@@ -1309,7 +1675,7 @@ export function ImitationGameRoom({
                     <strong>{p.name}</strong>
                     <span className={`mimic-status-tag tag-${status}`}>
                       {status === 'confirmed'
-                        ? '✅ Terminado'
+                        ? '✅ Listo'
                         : status === 'recording'
                         ? '🎙️ Grabando...'
                         : '⏳ Pendiente'}
@@ -1319,6 +1685,21 @@ export function ImitationGameRoom({
               );
             })}
           </section>
+
+          {amIHost && confirmedPlayersCount >= 1 && (
+            <div className="mimic-next-round-bar">
+              <button
+                type="button"
+                className="mimic-btn-3d mimic-btn-lavender mimic-btn-sm"
+                onClick={launchGroupPlaybackAsHost}
+              >
+                <SkipForward className="h-4 w-4" />
+                <span>
+                  Pasar a escuchar imitaciones ya ({confirmedPlayersCount}/{players.length} listos)
+                </span>
+              </button>
+            </div>
+          )}
         </main>
       )}
 
@@ -1334,11 +1715,12 @@ export function ImitationGameRoom({
               <strong>{playbackQueue.length}</strong> · Desafío:{' '}
               <strong>{challenge?.title}</strong>
             </p>
+            {challenge?.transcript && (
+              <p className="mimic-banner-transcript">“{challenge.transcript}”</p>
+            )}
           </div>
 
-          {/* Escenario principal del jugador que suena ahora */}
           <section className="mimic-spotlight-card">
-            {/* Burbujas animadas de reacciones */}
             <div className="mimic-floating-layer" aria-hidden="true">
               {floatingBubbles.map((b) => (
                 <div
@@ -1357,7 +1739,11 @@ export function ImitationGameRoom({
 
             <div className="mimic-now-playing-badge">
               <Volume2 className="h-4 w-4 animate-bounce" />
-              <span>SONANDO AHORA</span>
+              <span>
+                {isPostAudioReactionDelay
+                  ? '⏳ 3S PARA REACCIONAR...'
+                  : 'SONANDO AHORA'}
+              </span>
             </div>
 
             <SafePlayerAvatar
@@ -1372,31 +1758,79 @@ export function ImitationGameRoom({
 
             {currentPlaybackItem.skipped ? (
               <p className="mimic-skipped-note">
-                🙊 No llegó a grabar a tiempo en esta ronda
+                🙊 No grabó audio en esta ronda
               </p>
             ) : (
-              <div className="mimic-playback-progress-box">
-                <div className="mimic-playback-bar">
-                  <div
-                    className="mimic-playback-fill"
-                    style={{ width: `${playbackProgress}%` }}
-                  />
+              <>
+                <div className="mimic-playback-progress-box">
+                  <div className="mimic-playback-bar">
+                    <div
+                      className="mimic-playback-fill"
+                      style={{ width: `${playbackProgress}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
+
+                {isPostAudioReactionDelay && (
+                  <p className="mimic-delay-hint">
+                    ✨ Audio finalizado — pasando al siguiente en 3 segundos...
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {!isGroupAudioPlaying && (
+                    <button
+                      type="button"
+                      className="mimic-btn-ghost mimic-btn-sm"
+                      onClick={handleManualReplayGroupAudio}
+                    >
+                      <Play className="h-4 w-4" />
+                      <span>Volver a escuchar</span>
+                    </button>
+                  )}
+
+                  {amIHost && (
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-blue mimic-btn-sm"
+                      onClick={() => advancePlaybackOrFinish(currentPlaybackIndex)}
+                    >
+                      <SkipForward className="h-4 w-4" />
+                      <span>
+                        {currentPlaybackIndex + 1 < playbackQueue.length
+                          ? 'Siguiente imitación'
+                          : 'Ver resultados'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </>
             )}
 
-            {/* Barra de reacciones divertidas y mini-mensajes */}
+            {/* Reacciones (1 vez por ronda y persona) */}
             <div className="mimic-reactions-dock">
+              <p className="mimic-reaction-limit-hint">
+                {myReactionForCurrentTarget
+                  ? `✓ Ya reaccionaste con ${myReactionForCurrentTarget.emoji} (${myReactionForCurrentTarget.label})`
+                  : 'Elegí 1 reacción para esta imitación:'}
+              </p>
+
               <div className="mimic-reaction-buttons">
                 {REACTION_OPTIONS.map((opt) => {
                   const count = currentItemReactions.filter(
                     (r) => r.emoji === opt.emoji
                   ).length;
+                  const isMyChosen =
+                    myReactionForCurrentTarget?.emoji === opt.emoji;
+
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      className="mimic-reaction-btn"
+                      disabled={Boolean(myReactionForCurrentTarget)}
+                      className={`mimic-reaction-btn ${
+                        isMyChosen ? 'is-selected' : ''
+                      }`}
                       onClick={() => handleSendReaction(opt)}
                     >
                       <span className="text-xl">{opt.emoji}</span>
@@ -1416,12 +1850,20 @@ export function ImitationGameRoom({
                 <input
                   type="text"
                   maxLength={60}
+                  disabled={Boolean(myMessageForCurrentTarget)}
                   value={miniMessage}
                   onChange={(e) => setMiniMessage(e.target.value)}
-                  placeholder="Mandá un comentario rápido..."
+                  placeholder={
+                    myMessageForCurrentTarget
+                      ? '✓ Ya enviaste tu comentario'
+                      : 'Mandá 1 comentario rápido...'
+                  }
                 />
                 <button
                   type="submit"
+                  disabled={
+                    Boolean(myMessageForCurrentTarget) || !miniMessage.trim()
+                  }
                   className="mimic-btn-3d mimic-btn-blue mimic-btn-sm"
                 >
                   <Send className="h-4 w-4" />
@@ -1430,7 +1872,6 @@ export function ImitationGameRoom({
             </div>
           </section>
 
-          {/* Cola de participantes (escuchados / actual / siguientes) */}
           <section className="mimic-queue-strip">
             {playbackQueue.map((item, idx) => {
               const state =
@@ -1567,7 +2008,6 @@ export function ImitationGameRoom({
                     </span>
                   </div>
 
-                  {/* Distinciones divertidas */}
                   {res.awards?.length > 0 && (
                     <div className="mimic-awards-row">
                       {res.awards.map((aw) => (
@@ -1578,7 +2018,6 @@ export function ImitationGameRoom({
                     </div>
                   )}
 
-                  {/* Reacciones y comentarios recibidos */}
                   <div className="mimic-result-stats">
                     <span>😂 {res.laughCount}</span>
                     <span>⭐ {res.starCount}</span>
@@ -1652,7 +2091,6 @@ export function ImitationGameRoom({
             <p>Así quedaron las posiciones y los momentos más divertidos</p>
           </div>
 
-          {/* Tabla general de jugadores */}
           <section className="mimic-summary-leaderboard">
             {[...players]
               .map((p) => ({
@@ -1677,7 +2115,6 @@ export function ImitationGameRoom({
               ))}
           </section>
 
-          {/* Historial ronda por ronda con reproducción de mejores momentos */}
           <section className="mimic-history-section">
             <h3>
               <Award className="inline h-5 w-5 text-[#FFD166]" /> Momentos por ronda
