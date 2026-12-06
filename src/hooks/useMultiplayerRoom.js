@@ -10,8 +10,10 @@ export function useMultiplayerRoom({
   roomSyncState = {},
   onEvent,
 }) {
+  const normalizedRoomCode = (roomCode || '').trim().toUpperCase();
+
   const [onlinePlayers, setOnlinePlayers] = useState(() =>
-    roomCode
+    normalizedRoomCode
       ? [
           {
             id: currentPlayer.playerId,
@@ -44,15 +46,20 @@ export function useMultiplayerRoom({
   latestSyncStateRef.current = roomSyncState;
 
   const joinedAtRef = useRef(isCreator ? 0 : Date.now());
+  const myPresenceDataRef = useRef({
+    isReady: false,
+    score: 0,
+  });
 
   useEffect(() => {
-    if (!roomCode) {
+    if (!normalizedRoomCode) {
       setOnlinePlayers([]);
       setConnectionStatus('offline');
       return;
     }
 
     if (!isSupabaseConfigured || !supabase) {
+      console.warn('[Realtime] Supabase no está configurado. Revisa VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.');
       setConnectionStatus('offline');
       setOnlinePlayers([
         {
@@ -69,7 +76,9 @@ export function useMultiplayerRoom({
     }
 
     joinedAtRef.current = isCreator ? 0 : Date.now();
-    const channel = supabase.channel(`private-room:${roomCode}`, {
+    myPresenceDataRef.current = { isReady: false, score: 0 };
+
+    const channel = supabase.channel(`room:${normalizedRoomCode}`, {
       config: {
         presence: { key: currentPlayer.playerId },
         broadcast: { self: false },
@@ -105,6 +114,25 @@ export function useMultiplayerRoom({
       }
     });
 
+    // Si entra un jugador nuevo y soy el anfitrión, enviarle el estado actual de la sala
+    channel.on('presence', { event: 'join' }, ({ key }) => {
+      if (amIHostRef.current && key !== currentPlayer.playerId) {
+        channel.send({
+          type: 'broadcast',
+          event: 'game_event',
+          payload: {
+            type: 'FULL_ROOM_SYNC',
+            senderId: currentPlayer.playerId,
+            data: {
+              gameMode: latestGameModeRef.current,
+              ...latestSyncStateRef.current,
+              targetPlayerId: key,
+            },
+          },
+        });
+      }
+    });
+
     // 2. Eventos en tiempo real y sincronización de gameMode en FULL_ROOM_SYNC
     channel.on('broadcast', { event: 'game_event' }, ({ payload }) => {
       if (!payload) return;
@@ -135,16 +163,15 @@ export function useMultiplayerRoom({
       onEventRef.current?.(payload.type, payload.data, payload.senderId);
     });
 
-    // 3. Anunciar presencia y solicitar estado de sala si somos invitados
-    channel.subscribe(async (status) => {
+    // 3. Suscribirse, anunciar presencia y diagnosticar errores si ocurren
+    channel.subscribe(async (status, err) => {
       if (status === 'SUBSCRIBED') {
         setConnectionStatus('connected');
         await channel.track({
           id: currentPlayer.playerId,
           name: currentPlayer.name,
           avatar: currentPlayer.avatar,
-          isReady: false,
-          score: 0,
+          ...myPresenceDataRef.current,
           joinedAt: joinedAtRef.current,
         });
 
@@ -159,6 +186,9 @@ export function useMultiplayerRoom({
             },
           });
         }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.error(`[Realtime] Error conectando a la sala ${normalizedRoomCode}:`, status, err);
+        setConnectionStatus('error');
       }
     });
 
@@ -167,7 +197,13 @@ export function useMultiplayerRoom({
       supabase.removeChannel(channel);
       channelRef.current = null;
     };
-  }, [roomCode, currentPlayer.playerId, currentPlayer.name, currentPlayerAvatarKey, isCreator]);
+  }, [
+    normalizedRoomCode,
+    currentPlayer.playerId,
+    currentPlayer.name,
+    currentPlayerAvatarKey,
+    isCreator,
+  ]);
 
   const broadcastEvent = useCallback(
     async (type, data = {}) => {
@@ -188,12 +224,16 @@ export function useMultiplayerRoom({
   const updatePlayerPresence = useCallback(
     async (patch = {}) => {
       if (!channelRef.current || !isSupabaseConfigured) return;
+      myPresenceDataRef.current = {
+        ...myPresenceDataRef.current,
+        ...patch,
+      };
       await channelRef.current.track({
         id: currentPlayer.playerId,
         name: currentPlayer.name,
         avatar: currentPlayer.avatar,
+        ...myPresenceDataRef.current,
         joinedAt: joinedAtRef.current,
-        ...patch,
       });
     },
     [currentPlayer.playerId, currentPlayer.name, currentPlayer.avatar]
