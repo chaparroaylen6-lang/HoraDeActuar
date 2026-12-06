@@ -5,254 +5,268 @@ const IMPORTED_AUDIO_MODULES = import.meta.glob('../audios/*.{mp3,wav,ogg,m4a}',
   import: 'default',
 });
 
-const resolveDefaultAudioUrl = (url = '') => {
-  if (!url) return '';
-  const fileName = url.split('/').pop();
-  const importedAudio = Object.entries(IMPORTED_AUDIO_MODULES).find(([filePath]) =>
-    filePath.endsWith(`/${fileName}`)
-  )?.[1];
-
-  return importedAudio || url;
-};
-
-export const DEFAULT_AUDIOS = [
-  {
-    id: 'preset-te-tomaste-todo',
-    title: 'Te la tomaste toda, chinwenwencha',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/te-tomaste-todo.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-bueeeeenas',
-    title: '¡Bueeeeenas!',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/bueeeeenas.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-para-entender-la-historia-de-fnf',
-    title: 'Para entender la historia de FNF',
-    category: 'Videojuegos',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/para-entender-la-historia-de-fnf.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-peladin-y-boton-gaspi',
-    title: 'Peladín y botón (Gaspi)',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/peladin-y-boton-gaspi.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-ay-ay-necesito-pito',
-    title: '¡Ay, ay, necesito pito!',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/ay-ay-necesito-pito.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-que-olor-a-puto',
-    title: '¡Qué olor a puto!',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/que-olor-a-puto.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-ayyy-ayyy-ayyy-scream',
-    title: '¡Ayyy, ayyy, ayyy! (Scream)',
-    category: 'Efectos',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/ayyy-ayyy-ayyy-scream.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-me-encanta-esta-vaina',
-    title: '¡Me encanta esta vaina!',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/me-encanta-esta-vaina.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-dama',
-    title: '¿Cuál dama? (Candy Candy)',
-    category: 'Novelas',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/dama.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-deeeam',
-    title: '¡Deeeam! (DAMN Meme)',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/deeeeam.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-doofenshmirtz',
-    title: 'Doofenshmirtz Malvados y Asociados',
-    category: 'Caricaturas',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/Doofenshmirtz-Malvado- y-Asociados.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-paralizado',
-    title: 'Estaba paralizado con mucho miedo',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/estaba-paralizado.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-esta-perra',
-    title: '¡Esta perra está loca!',
-    category: 'Memes',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/Esta-perra-esta-loca.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-jarona',
-    title: 'Flowery Jarona (Efecto de Sonido)',
-    category: 'Efectos',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/jarona.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-leave-me-alone',
-    title: '¡Leave me alone! (Akira)',
-    category: 'Anime',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/leave-me-alone.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-policia',
-    title: '¡Por favor llamen a la policía!',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/llamen-a-la-policia.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-primera-chamba',
-    title: 'Mi primera chamba',
-    category: 'Canciones',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/mi-primera-chamba.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-no-lo-se-rick',
-    title: 'No lo sé Rick, parece falso',
-    category: 'TV',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/no-lo-se-rick-parece-falso.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-here-we-go',
-    title: 'Ah shit, here we go again',
-    category: 'Videojuegos',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/oh-shit-here-we-go-again.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-anthony',
-    title: '¡Otra vez Anthony! (Celos)',
-    category: 'Novelas',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/otra-vez-anthony.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-sacame-foto',
-    title: '¡Pero sacame foto!',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/pero-sacame-foto.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-unico-arbol',
-    title: '¡Qué choto que sos! (El único árbol)',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/que-choto-que-sos.mp3',
-    isPreset: true,
-  },
-  {
-    id: 'preset-victor-joel',
-    title: 'Víctor le dice a Joel (Jovani Vázquez)',
-    category: 'Virales',
-    ownerId: 'system-pack',
-    ownerName: 'Paquete Oficial',
-    url: '/audios/victor-le-dice-a-joel.mp3',
-    isPreset: true,
-  },
-].map((audio) => ({ ...audio, url: resolveDefaultAudioUrl(audio.url) }));
+export const IMITATION_CATEGORIES = [
+  'Todas',
+  'Frases graciosas',
+  'Voces de personajes',
+  'Voces exageradas',
+  'Emociones',
+  'Personajes famosos de ficción',
+  'Sonidos y expresiones',
+  'Animales',
+];
 
 /**
- * Construye el banco predeterminado priorizando los audios importados desde src/audios/
- * (si existen) y usando DEFAULT_AUDIOS (/audios/*.mp3) como respaldo.
+ * Catálogo maestro de metadatos.
+ * Para incorporar nuevos audios en el futuro:
+ * 1. Guardá el .mp3/.wav/.ogg/.m4a en src/audios/
+ * 2. Agregá un objeto aquí con match (parte del nombre de archivo), title, category, emoji y color.
  */
-export function buildDefaultAudioPool(customCatalog = []) {
-  if (Array.isArray(customCatalog) && customCatalog.length > 0) {
-    return customCatalog
-      .filter((item) => item?.url || item?.audioUrl)
-      .map((item, idx) => ({
-        id: item.id || `preset-catalog-${idx}`,
-        title: item.title || item.name || `Audio #${idx + 1}`,
-        ownerId: 'system-pack',
-        ownerName: 'Paquete Oficial',
-        url: item.url || item.audioUrl,
-        isPreset: true,
-      }));
-  }
+export const AUDIO_METADATA_CATALOG = [
+  {
+    match: 'te-tomaste-todo',
+    title: 'Te la tomaste toda, chinwenwencha',
+    category: 'Frases graciosas',
+    emoji: '🍷',
+    color: '#BC4AC6',
+    description: 'Reclamá con indignación viral como en el clásico video argentino.',
+  },
+  {
+    match: 'bueeeeenas',
+    title: '¡Bueeeeenas!',
+    category: 'Voces exageradas',
+    emoji: '👋',
+    color: '#6BBBF6',
+    description: 'Alargá el saludo con toda la onda y el acento característico.',
+  },
+  {
+    match: 'para-entender-la-historia-de-fnf',
+    title: 'Para entender la historia de FNF',
+    category: 'Personajes famosos de ficción',
+    emoji: '🐻',
+    color: '#FFD166',
+    description: 'Narrá con tono de documental serio como si explicaras todo el lore.',
+  },
+  {
+    match: 'peladin-y-boton-gaspi',
+    title: 'Peladín y botón (Gaspi)',
+    category: 'Voces de personajes',
+    emoji: '🕶️',
+    color: '#4ECDC4',
+    description: 'Imitá la voz grave, pausada y bien porteña de Gaspi.',
+  },
+  {
+    match: 'ay-ay-necesito-pito',
+    title: '¡Ay, ay, necesito pito!',
+    category: 'Voces exageradas',
+    emoji: '😫',
+    color: '#FF6B6B',
+    description: 'Imitá el tono desesperado y exagerado del audio original.',
+  },
+  {
+    match: 'que-olor-a-puto',
+    title: '¡Qué olor a puto!',
+    category: 'Emociones',
+    emoji: '🤢',
+    color: '#ADF1C6',
+    description: 'Soltá la frase con total indignación y cara de asco.',
+  },
+  {
+    match: 'ayyy-ayyy-ayyy-scream',
+    title: '¡Ayyy, ayyy, ayyy! (Scream)',
+    category: 'Sonidos y expresiones',
+    emoji: '😱',
+    color: '#FF4D6D',
+    description: 'Pegá ese grito agudo y dramático con toda la potencia del micrófono.',
+  },
+  {
+    match: 'me-encanta-esta-vaina',
+    title: '¡Me encanta esta vaina!',
+    category: 'Emociones',
+    emoji: '🤩',
+    color: '#FFD166',
+    description: 'Ponele todo el entusiasmo y el sabor caribeño a la frase.',
+  },
+  {
+    match: 'dama',
+    title: '¿Cuál dama? (Candy Candy)',
+    category: 'Personajes famosos de ficción',
+    emoji: '🎀',
+    color: '#F472B6',
+    description: '¡Ponele todo el drama telenovelesco de Candy Candy!',
+  },
+  {
+    match: 'deeeam',
+    title: '¡Deeeam! (DAMN Meme)',
+    category: 'Sonidos y expresiones',
+    emoji: '😲',
+    color: '#38BDF8',
+    description: 'Alargá ese "¡Deeeaaam!" con toda la sorpresa del mundo.',
+  },
+  {
+    match: 'doofenshmirtz',
+    title: 'Doofenshmirtz Malvados y Asociados',
+    category: 'Personajes famosos de ficción',
+    emoji: '🧪',
+    color: '#A78BFA',
+    description: 'Cantá el jingle oficial del Dr. Doofenshmirtz.',
+  },
+  {
+    match: 'estaba-paralizado',
+    title: 'Estaba paralizado con mucho miedo',
+    category: 'Emociones',
+    emoji: '😨',
+    color: '#6BBBF6',
+    description: 'Relatá el susto con voz temblorosa y épica.',
+  },
+  {
+    match: 'esta-perra',
+    title: '¡Esta perra está loca!',
+    category: 'Frases graciosas',
+    emoji: '💅',
+    color: '#BC4AC6',
+    description: 'Imitá el tono exacto de indignación absoluta.',
+  },
+  {
+    match: 'jarona',
+    title: 'Flowery Jarona (Efecto de Sonido)',
+    category: 'Sonidos y expresiones',
+    emoji: '🎺',
+    color: '#ADF1C6',
+    description: 'Reproducí este efecto sonoro con tu mejor boca-FX.',
+  },
+  {
+    match: 'leave-me-alone',
+    title: '¡Leave me alone! (Akira)',
+    category: 'Personajes famosos de ficción',
+    emoji: '🧠',
+    color: '#FF6B6B',
+    description: 'Gritá con desesperación psíquica estilo Akira.',
+  },
+  {
+    match: 'llamen-a-la-policia',
+    title: '¡Por favor llamen a la policía!',
+    category: 'Emociones',
+    emoji: '🚨',
+    color: '#38BDF8',
+    description: 'Pedí ayuda con el tono más icónico de internet.',
+  },
+  {
+    match: 'mi-primera-chamb',
+    title: 'Mi primera chamba',
+    category: 'Frases graciosas',
+    emoji: '👷',
+    color: '#FFD166',
+    description: 'Entoná el clásico himno de los accidentes laborales.',
+  },
+  {
+    match: 'no-lo-se-rick',
+    title: 'No lo sé Rick, parece falso',
+    category: 'Voces de personajes',
+    emoji: '🧐',
+    color: '#4ECDC4',
+    description: 'Ponele cara y voz de experto desconfiado.',
+  },
+  {
+    match: 'oh-shit-here-we-go',
+    title: 'Ah shit, here we go again',
+    category: 'Personajes famosos de ficción',
+    emoji: '🚶',
+    color: '#ADF1C6',
+    description: 'Caminá por Grove Street con resignación total.',
+  },
+  {
+    match: 'otra-vez-anthony',
+    title: '¡Otra vez Anthony! (Celos)',
+    category: 'Emociones',
+    emoji: '💔',
+    color: '#F472B6',
+    description: 'Reclamá con celos dramáticos estilo novela.',
+  },
+  {
+    match: 'pero-sacame-foto',
+    title: '¡Pero sacame foto!',
+    category: 'Frases graciosas',
+    emoji: '📸',
+    color: '#6BBBF6',
+    description: 'Imitá la energía y el acento del viral.',
+  },
+  {
+    match: 'que-choto-que-sos',
+    title: '¡Qué choto que sos! (El único árbol)',
+    category: 'Frases graciosas',
+    emoji: '🌳',
+    color: '#FFD166',
+    description: 'Indignate como si hubieran chocado el único árbol.',
+  },
+  {
+    match: 'victor-le-dice-a-joe',
+    title: 'Víctor le dice a Joel (Jovani Vázquez)',
+    category: 'Voces exageradas',
+    emoji: '🎤',
+    color: '#BC4AC6',
+    description: 'Soltá la frase con toda la actitud de Jovani.',
+  },
+];
 
-  return DEFAULT_AUDIOS;
+function enrichAudioEntry(rawItem, index = 0) {
+  const url = rawItem.url || rawItem.audioUrl || '';
+  const fileName = decodeURIComponent(url.split('/').pop() || rawItem.id || '');
+  const baseKey = fileName.replace(/\.[^/.]+$/, '').toLowerCase();
+
+  const meta = AUDIO_METADATA_CATALOG.find(
+    (m) =>
+      baseKey.includes(m.match) ||
+      (rawItem.id || '').toLowerCase().includes(m.match)
+  );
+
+  return {
+    id: rawItem.id || `audio-${index}-${baseKey}`,
+    title: meta?.title || rawItem.title || rawItem.name || `Desafío #${index + 1}`,
+    name: meta?.title || rawItem.title || rawItem.name || `Desafío #${index + 1}`,
+    category: meta?.category || rawItem.category || 'Frases graciosas',
+    emoji: meta?.emoji || rawItem.emoji || '🎙️',
+    color: meta?.color || rawItem.color || '#6BBBF6',
+    description:
+      meta?.description ||
+      rawItem.description ||
+      'Escuchá con atención e imitalo lo mejor posible.',
+    url,
+    audioUrl: url,
+    duration: rawItem.duration || null,
+    isPreset: true,
+  };
 }
 
-/**
- * Lee la duración real en segundos (redondeada a 1 decimal) de cualquier URL o Blob de audio.
- */
+export const DEFAULT_AUDIOS = Object.entries(IMPORTED_AUDIO_MODULES).map(
+  ([filePath, resolvedUrl], index) => {
+    const fileName = filePath.split('/').pop() || `audio-${index + 1}.mp3`;
+    const baseKey = fileName.replace(/\.[^/.]+$/, '').toLowerCase();
+    return enrichAudioEntry(
+      {
+        id: `preset-${baseKey}`,
+        url: resolvedUrl,
+      },
+      index
+    );
+  }
+);
+
+export function buildDefaultAudioPool(customCatalog = []) {
+  const source =
+    Array.isArray(customCatalog) && customCatalog.length > 0
+      ? customCatalog
+      : DEFAULT_AUDIOS;
+
+  return source
+    .filter((item) => item?.url || item?.audioUrl)
+    .map((item, idx) => enrichAudioEntry(item, idx));
+}
+
 export const getAudioDurationSec = (url) =>
   new Promise((resolve) => {
     if (!url) {
-      resolve(10);
+      resolve(8);
       return;
     }
 
@@ -261,12 +275,12 @@ export const getAudioDurationSec = (url) =>
 
     audio.onloadedmetadata = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        resolve(Math.max(0.8, Math.ceil(audio.duration * 10) / 10));
+        resolve(Math.max(1, Math.ceil(audio.duration * 10) / 10));
       } else {
-        resolve(10);
+        resolve(8);
       }
     };
 
-    audio.onerror = () => resolve(10);
+    audio.onerror = () => resolve(8);
     audio.src = url;
   });

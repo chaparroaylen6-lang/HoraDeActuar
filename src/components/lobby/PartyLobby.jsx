@@ -295,6 +295,23 @@ export function PartyLobby({
           )}
         </div>
 
+        {settings.gameMode === 'imitation' && (
+          <label className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3 py-2 text-sm">
+            <span>🗳️ Votación al final de cada ronda</span>
+            <input
+              type="checkbox"
+              disabled={localPlayerId !== hostId}
+              checked={settings.votingEnabled !== false}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  votingEnabled: e.target.checked,
+                })
+              }
+            />
+          </label>
+        )}
+
         <div className="relative z-20 mx-auto flex w-full max-w-6xl flex-wrap items-end justify-center gap-2 pb-6 sm:gap-5 md:gap-7">
           {players.map((player, index) => (
             <StagePedestal

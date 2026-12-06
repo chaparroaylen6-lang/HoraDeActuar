@@ -2,10 +2,10 @@ import React from 'react';
 import { Coffee, Heart, Mail, Sparkles, Users } from 'lucide-react';
 
 // Cuando tengas beta testers, solo agrégalos aquí: ['Nombre1', 'Nombre2']
-const BETA_TESTERS = [];
+const BETA_TESTERS = ['sebita1980', 'the_loler'];
 
 export function Footer({
-  version = 'v1.0.0',
+  version = 'v1.0.1',
   kofiUrl = 'https://ko-fi.com/cieltropical',
 }) {
   const currentYear = new Date().getFullYear();

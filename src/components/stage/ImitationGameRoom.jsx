@@ -1,1104 +1,1737 @@
 // src/components/stage/ImitationGameRoom.jsx
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Mic,
   Square,
-  Upload,
-  Users,
-  Copy,
+  Play,
+  Pause,
+  RotateCcw,
   Check,
-  Trophy,
+  Volume2,
   Sparkles,
-  ArrowLeft,
-  Trash2,
-  ShieldCheck,
-  Lock,
-  Activity,
-  Music,
-  Waves,
-  ChevronRight,
-  Bot,
-  PackagePlus,
+  Trophy,
   Clock,
+  Send,
+  ArrowRight,
+  RefreshCw,
+  Award,
+  AlertCircle,
 } from 'lucide-react';
-import { AvatarRenderer } from '../avatar/AvatarRenderer';
-import { MicrophoneStand } from './MicrophoneStand';
-import { useVoiceRecorder } from '../../hooks/useVoiceRecorder';
-import { useMultiplayerRoom } from '../../hooks/useMultiplayerRoom';
-import { usePlaybackLipSync } from '../../hooks/usePlaybackLipSync';
-import { evaluateVoiceSimilarity } from '../../hooks/audioSimilarity';
-import { cleanupRoomMedia, uploadRoomMedia } from '../../utils/mediaStorage';
 import {
-  assignAudiosForRound,
-  createSampleSynthAudio,
-  createMockBotPlayers,
+  REACTION_OPTIONS,
+  pickSharedRoundChallenge,
+  uploadImitationTake,
+  cleanupImitationRoomStorage,
+  computeRoundResults,
 } from '../../utils/imitationGameLogic';
-import { buildDefaultAudioPool, getAudioDurationSec } from '../../utils/defaultAudios';
+import { getAudioDurationSec } from '../../utils/defaultAudios';
+import '../../styles/imitationMode.css';
+
+/**
+ * Renderiza el avatar del jugador de forma segura tanto si es un objeto
+ * personalizado de Hora de Actuar como si es una URL o iniciales.
+ */
+function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
+  const initials = (name || 'J').slice(0, 2).toUpperCase();
+
+  if (typeof avatar === 'string' && avatar.trim()) {
+    return (
+      <div className={`mimic-avatar mimic-avatar--${size}`}>
+        <img src={avatar} alt={name} />
+      </div>
+    );
+  }
+
+  if (avatar && typeof avatar === 'object') {
+    const bg = avatar.bgColor || avatar.backgroundColor || '#6BBBF6';
+    const skin = avatar.skinColor || avatar.skin || '#F8C8A0';
+    const hair = avatar.hairColor || '#2B1B4D';
+    const shirt = avatar.shirtColor || avatar.topColor || '#BC4AC6';
+
+    return (
+      <div
+        className={`mimic-avatar mimic-avatar--${size}`}
+        style={{ background: bg }}
+      >
+        <svg viewBox="0 0 80 80" className="h-full w-full">
+          {/* Pelo trasero */}
+          <circle cx="40" cy="34" r="21" fill={hair} />
+          {/* Cuerpo / Remera */}
+          <path d="M16 78 C16 58, 64 58, 64 78 Z" fill={shirt} />
+          {/* Cabeza */}
+          <circle cx="40" cy="37" r="16" fill={skin} />
+          {/* Flequillo */}
+          <path
+            d="M24 33 C26 19, 54 19, 56 33 C50 26, 30 26, 24 33 Z"
+            fill={hair}
+          />
+          {/* Ojos */}
+          <circle cx="34" cy="37" r="2.3" fill="#150C34" />
+          <circle cx="46" cy="37" r="2.3" fill="#150C34" />
+          {/* Sonrisa */}
+          <path
+            d="M35 43 Q40 48 45 43"
+            stroke="#150C34"
+            strokeWidth="2.3"
+            fill="none"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`mimic-avatar mimic-avatar--${size} mimic-avatar--fallback`}>
+      <span>{initials}</span>
+    </div>
+  );
+}
 
 export function ImitationGameRoom({
-  currentPlayer,
   roomCode,
-  isCreator,
-  isHost,
-  amIHost: amIHostProp,
-  settings,
+  players = [],
+  currentPlayer,
+  localPlayerId,
+  amIHost = false,
+  settings = {},
   initialAudios = [],
-  onExit,
-  onLeaveRoom,
+  soundCatalog = [],
+  broadcastEvent,
+  lastEvent,
   onGameEnd,
-  onFinishGame,
+  onLeaveRoom,
 }) {
-  const effectiveIsCreator = Boolean(isCreator ?? isHost ?? amIHostProp ?? false);
+  const catalog = useMemo(
+    () => (soundCatalog.length > 0 ? soundCatalog : initialAudios),
+    [soundCatalog, initialAudios]
+  );
 
-  // Estado de sala privada y permisos
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [allowGuestUploads, setAllowGuestUploads] = useState(true);
-  const [totalRounds, setTotalRounds] = useState(settings?.totalRounds || 3);
-  const [scoresByPlayer, setScoresByPlayer] = useState({
-    [currentPlayer.playerId]: 0,
-  });
-  const [uploadError, setUploadError] = useState('');
-  const [roomError, setRoomError] = useState('');
+  const totalRounds = Math.max(1, Number(settings.totalRounds) || 4);
+  const votingEnabled = settings.votingEnabled !== false;
 
-  // Participantes y sus puntajes acumulados
-  const [players, setPlayers] = useState([
-    {
-      id: currentPlayer.playerId,
-      name: currentPlayer.name,
-      avatar: currentPlayer.avatar,
-      score: 0,
-      isHost: true,
+  // Fases de cada ronda: 'RECORDING' | 'PLAYBACK' | 'VOTING' | 'RESULTS' | 'SUMMARY'
+  const [phase, setPhase] = useState('RECORDING');
+  const [roundIndex, setRoundIndex] = useState(0);
+  const [challenge, setChallenge] = useState(null);
+  const [challengeDuration, setChallengeDuration] = useState(8);
+  const [usedAudioIds, setUsedAudioIds] = useState([]);
+  const [roundEndsAt, setRoundEndsAt] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(15);
+
+  // Estados en vivo de los jugadores en la ronda
+  // { [playerId]: 'pending' | 'recording' | 'confirmed' }
+  const [playerStatuses, setPlayerStatuses] = useState({});
+  // { [playerId]: { playerId, playerName, playerAvatar, audioUrl, duration, skipped } }
+  const [submissions, setSubmissions] = useState({});
+
+  // Grabación local del jugador
+  const [micPermission, setMicPermission] = useState('idle'); // 'idle' | 'ready' | 'denied'
+  const [micError, setMicError] = useState('');
+  const [isRecordingLocal, setIsRecordingLocal] = useState(false);
+  const [micVolume, setMicVolume] = useState(0);
+  const [localTakeBlob, setLocalTakeBlob] = useState(null);
+  const [localTakeUrl, setLocalTakeUrl] = useState('');
+  const [isPlayingReference, setIsPlayingReference] = useState(false);
+  const [isPlayingLocalTake, setIsPlayingLocalTake] = useState(false);
+  const [isSubmittingTake, setIsSubmittingTake] = useState(false);
+  const [hasConfirmedTake, setHasConfirmedTake] = useState(false);
+
+  // Fase de reproducción grupal ('PLAYBACK')
+  const [playbackQueue, setPlaybackQueue] = useState([]);
+  const [currentPlaybackIndex, setCurrentPlaybackIndex] = useState(0);
+  const [playbackProgress, setPlaybackProgress] = useState(0);
+  const [reactions, setReactions] = useState([]);
+  const [floatingBubbles, setFloatingBubbles] = useState([]);
+  const [miniMessage, setMiniMessage] = useState('');
+
+  // Fase de votación y resultados
+  const [votes, setVotes] = useState({}); // { [voterId]: targetPlayerId }
+  const [votingEndsAt, setVotingEndsAt] = useState(null);
+  const [votingSecondsLeft, setVotingSecondsLeft] = useState(15);
+  const [roundResults, setRoundResults] = useState([]);
+  const [replayingResultPlayerId, setReplayingResultPlayerId] = useState(null);
+
+  // Acumulado de toda la partida
+  const [totalScores, setTotalScores] = useState({});
+  const [matchHistory, setMatchHistory] = useState([]);
+  const uploadedPathsRef = useRef([]);
+
+  // Refs de audio y control
+  const refAudioRef = useRef(null);
+  const localPreviewAudioRef = useRef(null);
+  const groupAudioRef = useRef(null);
+  const resultPreviewAudioRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const recordedChunksRef = useRef([]);
+  const analyserAnimRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const processedEventRef = useRef(null);
+  const autoAdvanceTimerRef = useRef(null);
+  const hasBootstrappedRef = useRef(false);
+
+  const stopAllAudios = useCallback(() => {
+    [refAudioRef, localPreviewAudioRef, groupAudioRef, resultPreviewAudioRef].forEach(
+      (ref) => {
+        if (ref.current) {
+          ref.current.pause();
+          ref.current.currentTime = 0;
+        }
+      }
+    );
+    setIsPlayingReference(false);
+    setIsPlayingLocalTake(false);
+    setReplayingResultPlayerId(null);
+  }, []);
+
+  // Limpieza al desmontar
+  useEffect(() => {
+    return () => {
+      stopAllAudios();
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      if (analyserAnimRef.current) cancelAnimationFrame(analyserAnimRef.current);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+      }
+      cleanupImitationRoomStorage(uploadedPathsRef.current);
+    };
+  }, [stopAllAudios]);
+
+  // Reiniciar estado local para una ronda nueva
+  const resetLocalRoundState = useCallback(
+    (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds) => {
+      stopAllAudios();
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+
+      if (mediaRecorderRef.current?.state === 'recording') {
+        mediaRecorderRef.current.stop();
+      }
+
+      setRoundIndex(nextRoundIdx);
+      setChallenge(nextChallenge);
+      setChallengeDuration(durationSec);
+      setUsedAudioIds(updatedUsedIds);
+      setRoundEndsAt(endsAt);
+      setPhase('RECORDING');
+
+      setPlayerStatuses({});
+      setSubmissions({});
+      setLocalTakeBlob(null);
+      setLocalTakeUrl((prev) => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+      setIsRecordingLocal(false);
+      setIsSubmittingTake(false);
+      setHasConfirmedTake(false);
+
+      setPlaybackQueue([]);
+      setCurrentPlaybackIndex(0);
+      setPlaybackProgress(0);
+      setReactions([]);
+      setFloatingBubbles([]);
+      setMiniMessage('');
+
+      setVotes({});
+      setVotingEndsAt(null);
+      setRoundResults([]);
     },
+    [stopAllAudios]
+  );
+
+  // El anfitrión inicia una ronda y envía el MISMO desafío a todos
+  const startNewRoundAsHost = useCallback(
+    async (targetRoundIndex, currentUsedIds = []) => {
+      const chosen = pickSharedRoundChallenge(catalog, currentUsedIds);
+      if (!chosen) return;
+
+      const realDuration = await getAudioDurationSec(chosen.url);
+      const configuredSeconds = Number(settings.recordSeconds) || 0;
+      const roundDuration = Math.max(
+        configuredSeconds,
+        Math.ceil(realDuration) + 8,
+        12
+      );
+      const endsAt = Date.now() + roundDuration * 1000;
+      const nextUsed = [...currentUsedIds, chosen.id];
+
+      resetLocalRoundState(
+        targetRoundIndex,
+        chosen,
+        realDuration,
+        endsAt,
+        nextUsed
+      );
+
+      broadcastEvent('IMITATION_ROUND_START', {
+        roundIndex: targetRoundIndex,
+        totalRounds,
+        challenge: chosen,
+        challengeDuration: realDuration,
+        roundEndsAt: endsAt,
+        usedAudioIds: nextUsed,
+      });
+    },
+    [catalog, settings.recordSeconds, totalRounds, resetLocalRoundState, broadcastEvent]
+  );
+
+  // Arranque inicial de la partida
+  useEffect(() => {
+    if (hasBootstrappedRef.current) return;
+    hasBootstrappedRef.current = true;
+
+    if (amIHost) {
+      startNewRoundAsHost(0, []);
+    } else {
+      broadcastEvent('IMITATION_REQUEST_STATE', {
+        requesterId: localPlayerId,
+      });
+    }
+  }, [amIHost, startNewRoundAsHost, broadcastEvent, localPlayerId]);
+
+  // Disparar burbuja flotante animada cuando entra una reacción
+  const spawnFloatingBubble = useCallback((reactionItem) => {
+    const bubbleId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const leftOffset = 15 + Math.floor(Math.random() * 65);
+    setFloatingBubbles((prev) => [
+      ...prev.slice(-14),
+      { ...reactionItem, bubbleId, leftOffset },
+    ]);
+    setTimeout(() => {
+      setFloatingBubbles((prev) => prev.filter((b) => b.bubbleId !== bubbleId));
+    }, 2600);
+  }, []);
+
+  // Escuchar eventos en tiempo real de la sala
+  useEffect(() => {
+    if (!lastEvent || processedEventRef.current === lastEvent.receivedAt) return;
+    processedEventRef.current = lastEvent.receivedAt;
+
+    const { type, data } = lastEvent;
+
+    if (type === 'IMITATION_REQUEST_STATE' && amIHost && challenge) {
+      broadcastEvent('IMITATION_SYNC_STATE', {
+        targetId: data?.requesterId,
+        phase,
+        roundIndex,
+        challenge,
+        challengeDuration,
+        roundEndsAt,
+        usedAudioIds,
+        playerStatuses,
+        submissions,
+        playbackQueue,
+        currentPlaybackIndex,
+        reactions,
+        votes,
+        votingEndsAt,
+        roundResults,
+        totalScores,
+        matchHistory,
+      });
+    }
+
+    if (type === 'IMITATION_SYNC_STATE' && data) {
+      if (data.targetId && data.targetId !== localPlayerId) return;
+      setPhase(data.phase || 'RECORDING');
+      setRoundIndex(data.roundIndex ?? 0);
+      if (data.challenge) setChallenge(data.challenge);
+      if (data.challengeDuration) setChallengeDuration(data.challengeDuration);
+      if (data.roundEndsAt) setRoundEndsAt(data.roundEndsAt);
+      if (data.usedAudioIds) setUsedAudioIds(data.usedAudioIds);
+      if (data.playerStatuses) setPlayerStatuses(data.playerStatuses);
+      if (data.submissions) setSubmissions(data.submissions);
+      if (data.playbackQueue) setPlaybackQueue(data.playbackQueue);
+      if (typeof data.currentPlaybackIndex === 'number') {
+        setCurrentPlaybackIndex(data.currentPlaybackIndex);
+      }
+      if (data.reactions) setReactions(data.reactions);
+      if (data.votes) setVotes(data.votes);
+      if (data.votingEndsAt) setVotingEndsAt(data.votingEndsAt);
+      if (data.roundResults) setRoundResults(data.roundResults);
+      if (data.totalScores) setTotalScores(data.totalScores);
+      if (data.matchHistory) setMatchHistory(data.matchHistory);
+    }
+
+    if (type === 'IMITATION_ROUND_START' && data?.challenge) {
+      resetLocalRoundState(
+        data.roundIndex ?? 0,
+        data.challenge,
+        data.challengeDuration || 8,
+        data.roundEndsAt,
+        data.usedAudioIds || []
+      );
+    }
+
+    if (type === 'IMITATION_PLAYER_STATUS' && data?.playerId) {
+      setPlayerStatuses((prev) => ({
+        ...prev,
+        [data.playerId]: data.status,
+      }));
+    }
+
+    if (type === 'IMITATION_SUBMIT_TAKE' && data?.submission) {
+      const sub = data.submission;
+      if (sub.roundIndex !== roundIndex) return;
+      setSubmissions((prev) => ({
+        ...prev,
+        [sub.playerId]: sub,
+      }));
+      setPlayerStatuses((prev) => ({
+        ...prev,
+        [sub.playerId]: 'confirmed',
+      }));
+    }
+
+    if (type === 'IMITATION_START_PLAYBACK' && data?.queue) {
+      stopAllAudios();
+      setPlaybackQueue(data.queue);
+      setCurrentPlaybackIndex(0);
+      setPlaybackProgress(0);
+      setPhase('PLAYBACK');
+    }
+
+    if (type === 'IMITATION_PLAY_ITEM' && typeof data?.itemIndex === 'number') {
+      setCurrentPlaybackIndex(data.itemIndex);
+      setPlaybackProgress(0);
+    }
+
+    if (type === 'IMITATION_REACTION' && data?.reaction) {
+      setReactions((prev) => [...prev, data.reaction]);
+      spawnFloatingBubble(data.reaction);
+    }
+
+    if (type === 'IMITATION_START_VOTING' && data) {
+      stopAllAudios();
+      setVotes({});
+      setVotingEndsAt(data.votingEndsAt);
+      setPhase('VOTING');
+    }
+
+    if (type === 'IMITATION_CAST_VOTE' && data?.voterId && data?.targetPlayerId) {
+      setVotes((prev) => ({
+        ...prev,
+        [data.voterId]: data.targetPlayerId,
+      }));
+    }
+
+    if (type === 'IMITATION_REVEAL_RESULTS' && data?.results) {
+      stopAllAudios();
+      setRoundResults(data.results);
+      if (data.totalScores) setTotalScores(data.totalScores);
+      if (data.matchHistory) setMatchHistory(data.matchHistory);
+      setPhase('RESULTS');
+    }
+
+    if (type === 'IMITATION_MATCH_SUMMARY' && data) {
+      stopAllAudios();
+      if (data.totalScores) setTotalScores(data.totalScores);
+      if (data.matchHistory) setMatchHistory(data.matchHistory);
+      setPhase('SUMMARY');
+    }
+  }, [
+    lastEvent,
+    amIHost,
+    challenge,
+    phase,
+    roundIndex,
+    challengeDuration,
+    roundEndsAt,
+    usedAudioIds,
+    playerStatuses,
+    submissions,
+    playbackQueue,
+    currentPlaybackIndex,
+    reactions,
+    votes,
+    votingEndsAt,
+    roundResults,
+    totalScores,
+    matchHistory,
+    localPlayerId,
+    broadcastEvent,
+    resetLocalRoundState,
+    stopAllAudios,
+    spawnFloatingBubble,
   ]);
 
-  // Banco de audios de referencia de la sala (inicia precargado con el paquete predeterminado)
-  const [audioPool, setAudioPool] = useState(() => buildDefaultAudioPool(initialAudios));
-  const [usedAudioIds, setUsedAudioIds] = useState(new Set());
-  const [newAudioTitle, setNewAudioTitle] = useState('');
+  // ==========================================================================
+  // FASE 1: CONTROLES DE ESCUCHA Y GRABACIÓN DE IMITACIÓN
+  // ==========================================================================
+  const handleToggleReferenceAudio = () => {
+    const audio = refAudioRef.current;
+    if (!audio || !challenge?.url) return;
 
-  // Fases de partida: 'lobby' | 'performing' | 'roundResult' | 'finalPodium'
-  const [phase, setPhase] = useState('lobby');
-  const [currentRound, setCurrentRound] = useState(1);
-  const [assignedAudio, setAssignedAudio] = useState(null);
-  const [assignedDurationSec, setAssignedDurationSec] = useState(10);
-  const [assignments, setAssignments] = useState({});
-  const [hasRecordedTake, setHasRecordedTake] = useState(false);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [lastEvaluation, setLastEvaluation] = useState(null);
-  const [bestClip, setBestClip] = useState(null);
+    if (isPlayingReference) {
+      audio.pause();
+      audio.currentTime = 0;
+      setIsPlayingReference(false);
+    } else {
+      if (localPreviewAudioRef.current) {
+        localPreviewAudioRef.current.pause();
+        setIsPlayingLocalTake(false);
+      }
+      audio.currentTime = 0;
+      audio
+        .play()
+        .then(() => setIsPlayingReference(true))
+        .catch(() => setIsPlayingReference(false));
+    }
+  };
 
-  // Grabadora para subir audios de referencia en el lobby
-  const lobbyRecorder = useVoiceRecorder({ maxDurationSec: 12, threshold: 16 });
-  const processedLobbyBlobRef = useRef(null);
+  const startLocalRecording = async () => {
+    if (hasConfirmedTake || isRecordingLocal) return;
+    setMicError('');
+    stopAllAudios();
 
-  // Grabadora de UNA SOLA TOMA sincronizada con la duración del audio asignado
-  const stageRecorder = useVoiceRecorder({
-    maxDurationSec: assignedDurationSec,
-    threshold: 16,
-  });
-
-  // Lip-sync al reproducir la imitación en resultados
-  const resultImitAudioRef = useRef(null);
-  const isPlayingResultImit = usePlaybackLipSync(resultImitAudioRef);
-
-  const { onlinePlayers, amIHost, broadcastEvent } = useMultiplayerRoom({
-    roomCode,
-    currentPlayer,
-    isCreator: effectiveIsCreator,
-    gameMode: 'imitation',
-    onEvent: (type, data, senderId) => {
-      if (type === 'REQUEST_ROOM_SYNC' && amIHost) {
-        broadcastEvent('FULL_ROOM_SYNC', {
-          gameMode: 'imitation',
-          allowGuestUploads,
-          totalRounds,
-          audioPool,
-          scoresByPlayer,
-          phase,
-          currentRound,
-          assignments,
+    try {
+      let stream = mediaStreamRef.current;
+      if (!stream || !stream.active) {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
         });
+        mediaStreamRef.current = stream;
       }
-      if (type === 'FULL_ROOM_SYNC') {
-        if (typeof data.allowGuestUploads === 'boolean') {
-          setAllowGuestUploads(data.allowGuestUploads);
+
+      setMicPermission('ready');
+
+      // Analizador de nivel de micrófono
+      if (!audioCtxRef.current) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      const source = audioCtxRef.current.createMediaStreamSource(stream);
+      const analyser = audioCtxRef.current.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const dataArr = new Uint8Array(analyser.frequencyBinCount);
+
+      const updateMeter = () => {
+        analyser.getByteFrequencyData(dataArr);
+        const avg = dataArr.reduce((sum, v) => sum + v, 0) / dataArr.length;
+        setMicVolume(Math.min(100, Math.round((avg / 128) * 100)));
+        analyserAnimRef.current = requestAnimationFrame(updateMeter);
+      };
+      updateMeter();
+
+      recordedChunksRef.current = [];
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          recordedChunksRef.current.push(e.data);
         }
-        if (data.totalRounds) {
-          setTotalRounds(data.totalRounds);
-        }
-        if (Array.isArray(data.audioPool) && data.audioPool.length > 0) {
-          setAudioPool(data.audioPool);
-        }
-        setScoresByPlayer(data.scoresByPlayer || {});
-        setAssignments(data.assignments || {});
-        setCurrentRound(data.currentRound || 1);
-        if (data.phase) {
-          setPhase(data.phase);
-        }
-        const syncedAudio = data.assignments?.[currentPlayer.playerId];
-        if (syncedAudio) {
-          setAssignedAudio(syncedAudio);
-          setUsedAudioIds((prev) => new Set([...prev, syncedAudio.id]));
-        }
-      }
-      if (type === 'ROOM_SETTINGS_UPDATED') {
-        setAllowGuestUploads(data.allowGuestUploads);
-        setTotalRounds(data.totalRounds);
-      }
-      if (type === 'ADD_REFERENCE_AUDIO') {
-        setAudioPool((prev) =>
-          prev.some((item) => item.id === data.audioItem.id)
-            ? prev
-            : [...prev, data.audioItem]
-        );
-      }
-      if (type === 'SYNC_AUDIO_POOL' && Array.isArray(data.audioPool)) {
-        setAudioPool(data.audioPool);
-      }
-      if (type === 'REMOVE_REFERENCE_AUDIO') {
-        setAudioPool((prev) => prev.filter((item) => item.id !== data.audioId));
-      }
-      if (type === 'ROUND_STARTED') {
-        const myAudio = data.assignments[currentPlayer.playerId];
-        setAssignments(data.assignments);
-        setAssignedAudio(myAudio);
-        setUsedAudioIds((prev) =>
-          new Set([...prev, myAudio?.id].filter(Boolean))
-        );
-        setCurrentRound(data.roundNum);
-        setHasRecordedTake(false);
-        setLastEvaluation(null);
-        stageRecorder.resetRecording();
-        setPhase('performing');
-      }
-      if (type === 'SCORE_UPDATED' && senderId) {
-        setScoresByPlayer((prev) => ({
-          ...prev,
-          [senderId]: (prev[senderId] || 0) + data.pointsEarned,
-        }));
-      }
-      if (type === 'MATCH_STARTED') {
-        setScoresByPlayer(data.scoresByPlayer);
-      }
-      if (type === 'RETURN_TO_LOBBY') {
-        setPhase('lobby');
-      }
-      if (type === 'MATCH_FINISHED') {
-        const finishCallback = onGameEnd || onFinishGame;
-        if (finishCallback) {
-          finishCallback({
-            players: sortedLeaderboard,
-            scores: scoresByPlayer,
-            bestClip,
+      };
+
+      recorder.onstop = () => {
+        if (analyserAnimRef.current) cancelAnimationFrame(analyserAnimRef.current);
+        setMicVolume(0);
+        setIsRecordingLocal(false);
+
+        const blob = new Blob(recordedChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        if (blob.size > 0) {
+          setLocalTakeBlob(blob);
+          setLocalTakeUrl((prev) => {
+            if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+            return URL.createObjectURL(blob);
           });
+        }
+      };
+
+      recorder.start();
+      setIsRecordingLocal(true);
+      setPlayerStatuses((prev) => ({ ...prev, [localPlayerId]: 'recording' }));
+      broadcastEvent('IMITATION_PLAYER_STATUS', {
+        playerId: localPlayerId,
+        status: 'recording',
+      });
+    } catch (err) {
+      setMicPermission('denied');
+      setMicError(
+        err.name === 'NotAllowedError'
+          ? 'Permiso de micrófono denegado. Habilitalo en el navegador para grabar.'
+          : 'No se pudo acceder al micrófono.'
+      );
+    }
+  };
+
+  const stopLocalRecording = useCallback(() => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+    setPlayerStatuses((prev) => ({
+      ...prev,
+      [localPlayerId]: hasConfirmedTake ? 'confirmed' : 'pending',
+    }));
+    broadcastEvent('IMITATION_PLAYER_STATUS', {
+      playerId: localPlayerId,
+      status: hasConfirmedTake ? 'confirmed' : 'pending',
+    });
+  }, [localPlayerId, hasConfirmedTake, broadcastEvent]);
+
+  const handleToggleLocalTakePreview = () => {
+    const audio = localPreviewAudioRef.current;
+    if (!audio || !localTakeUrl) return;
+
+    if (isPlayingLocalTake) {
+      audio.pause();
+      audio.currentTime = 0;
+      setIsPlayingLocalTake(false);
+    } else {
+      if (refAudioRef.current) {
+        refAudioRef.current.pause();
+        setIsPlayingReference(false);
+      }
+      audio.currentTime = 0;
+      audio
+        .play()
+        .then(() => setIsPlayingLocalTake(true))
+        .catch(() => setIsPlayingLocalTake(false));
+    }
+  };
+
+  const handleConfirmImitation = useCallback(
+    async (forcedBlob = null, skipped = false) => {
+      if (hasConfirmedTake || isSubmittingTake) return;
+      stopAllAudios();
+      setIsSubmittingTake(true);
+
+      const blobToSend = forcedBlob || localTakeBlob;
+      let audioUrl = '';
+      let duration = challengeDuration;
+
+      if (blobToSend && !skipped) {
+        const uploaded = await uploadImitationTake({
+          blob: blobToSend,
+          roomCode,
+          roundIndex,
+          playerId: localPlayerId,
+        });
+        audioUrl = uploaded?.audioUrl || '';
+        if (uploaded?.storagePath) {
+          uploadedPathsRef.current.push(uploaded.storagePath);
+        }
+        if (audioUrl) {
+          duration = await getAudioDurationSec(audioUrl);
+        }
+      }
+
+      const submission = {
+        roundIndex,
+        playerId: localPlayerId,
+        playerName: currentPlayer.name,
+        playerAvatar: currentPlayer.avatar,
+        audioUrl,
+        duration,
+        skipped: skipped || !audioUrl,
+      };
+
+      setSubmissions((prev) => ({
+        ...prev,
+        [localPlayerId]: submission,
+      }));
+      setPlayerStatuses((prev) => ({
+        ...prev,
+        [localPlayerId]: 'confirmed',
+      }));
+      setHasConfirmedTake(true);
+      setIsSubmittingTake(false);
+
+      broadcastEvent('IMITATION_SUBMIT_TAKE', { submission });
+    },
+    [
+      hasConfirmedTake,
+      isSubmittingTake,
+      stopAllAudios,
+      localTakeBlob,
+      challengeDuration,
+      roomCode,
+      roundIndex,
+      localPlayerId,
+      currentPlayer.name,
+      currentPlayer.avatar,
+      broadcastEvent,
+    ]
+  );
+
+  // Temporizador de la fase de grabación + auto-envío al llegar a 0
+  useEffect(() => {
+    if (phase !== 'RECORDING' || !roundEndsAt) return;
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((roundEndsAt - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+
+      if (remaining === 0) {
+        clearInterval(interval);
+        if (!hasConfirmedTake && !isSubmittingTake) {
+          if (mediaRecorderRef.current?.state === 'recording') {
+            mediaRecorderRef.current.stop();
+            setTimeout(() => {
+              const lateBlob = new Blob(recordedChunksRef.current, {
+                type: 'audio/webm',
+              });
+              handleConfirmImitation(
+                lateBlob.size > 0 ? lateBlob : null,
+                lateBlob.size === 0
+              );
+            }, 250);
+          } else {
+            handleConfirmImitation(localTakeBlob, !localTakeBlob);
+          }
+        }
+      }
+    }, 250);
+
+    return () => clearInterval(interval);
+  }, [
+    phase,
+    roundEndsAt,
+    hasConfirmedTake,
+    isSubmittingTake,
+    localTakeBlob,
+    handleConfirmImitation,
+  ]);
+
+  // El anfitrión detecta cuando TODOS los jugadores conectados confirmaron su imitación
+  useEffect(() => {
+    if (!amIHost || phase !== 'RECORDING' || players.length === 0) return;
+
+    const allConnectedDone = players.every((p) => Boolean(submissions[p.id]));
+    if (!allConnectedDone) return;
+
+    // Construir cola ordenada determinista
+    const orderedQueue = players.map((p) => {
+      const sub = submissions[p.id];
+      return {
+        ...sub,
+        playerName: p.name,
+        playerAvatar: p.avatar,
+      };
+    });
+
+    const timer = setTimeout(() => {
+      stopAllAudios();
+      setPlaybackQueue(orderedQueue);
+      setCurrentPlaybackIndex(0);
+      setPlaybackProgress(0);
+      setPhase('PLAYBACK');
+      broadcastEvent('IMITATION_START_PLAYBACK', { queue: orderedQueue });
+    }, 700);
+
+    return () => clearTimeout(timer);
+  }, [amIHost, phase, players, submissions, stopAllAudios, broadcastEvent]);
+
+  // ==========================================================================
+  // FASE 2: REPRODUCCIÓN GRUPAL SECUENCIAL ("¡HORA DE LAS IMITACIONES!")
+  // ==========================================================================
+  const currentPlaybackItem = playbackQueue[currentPlaybackIndex] || null;
+
+  const advancePlaybackOrFinish = useCallback(
+    (completedIndex) => {
+      if (!amIHost) return;
+      const nextIdx = completedIndex + 1;
+
+      if (nextIdx < playbackQueue.length) {
+        setCurrentPlaybackIndex(nextIdx);
+        setPlaybackProgress(0);
+        broadcastEvent('IMITATION_PLAY_ITEM', { itemIndex: nextIdx });
+      } else {
+        // Terminaron todas las imitaciones -> Votación o Resultados
+        const validCount = playbackQueue.filter((i) => !i.skipped && i.audioUrl).length;
+        if (votingEnabled && players.length > 1 && validCount > 1) {
+          const vEndsAt = Date.now() + 18000;
+          setVotes({});
+          setVotingEndsAt(vEndsAt);
+          setPhase('VOTING');
+          broadcastEvent('IMITATION_START_VOTING', { votingEndsAt: vEndsAt });
         } else {
-          setPhase('finalPodium');
+          const results = computeRoundResults({
+            submissions: playbackQueue,
+            reactions,
+            votes: {},
+          });
+          const nextTotals = { ...totalScores };
+          results.forEach((r) => {
+            nextTotals[r.playerId] = (nextTotals[r.playerId] || 0) + r.roundScore;
+          });
+          const nextHistory = [
+            ...matchHistory,
+            {
+              roundIndex,
+              challenge,
+              results,
+            },
+          ];
+          setRoundResults(results);
+          setTotalScores(nextTotals);
+          setMatchHistory(nextHistory);
+          setPhase('RESULTS');
+          broadcastEvent('IMITATION_REVEAL_RESULTS', {
+            results,
+            totalScores: nextTotals,
+            matchHistory: nextHistory,
+          });
         }
       }
     },
-  });
+    [
+      amIHost,
+      playbackQueue,
+      votingEnabled,
+      players.length,
+      reactions,
+      totalScores,
+      matchHistory,
+      roundIndex,
+      challenge,
+      broadcastEvent,
+    ]
+  );
 
-  // Medir la duración exacta en segundos apenas se recibe o asigna el audio de la ronda
+  // Reproducir automáticamente cada grabación en el turno correspondiente
   useEffect(() => {
-    let cancelled = false;
-    if (!assignedAudio?.url) {
-      setAssignedDurationSec(10);
+    if (phase !== 'PLAYBACK' || !currentPlaybackItem) return;
+
+    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+    setPlaybackProgress(0);
+
+    // Si el jugador no grabó nada (skipped), mostrar tarjeta 2.5s y avanzar
+    if (currentPlaybackItem.skipped || !currentPlaybackItem.audioUrl) {
+      setPlaybackProgress(100);
+      if (amIHost) {
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          advancePlaybackOrFinish(currentPlaybackIndex);
+        }, 2500);
+      }
       return;
     }
 
-    getAudioDurationSec(assignedAudio.url).then((exactSec) => {
-      if (!cancelled) {
-        setAssignedDurationSec(exactSec);
+    const audio = groupAudioRef.current;
+    if (!audio) return;
+
+    audio.src = currentPlaybackItem.audioUrl;
+    audio.currentTime = 0;
+
+    const handleEnded = () => {
+      setPlaybackProgress(100);
+      if (amIHost) {
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          advancePlaybackOrFinish(currentPlaybackIndex);
+        }, 1600);
+      }
+    };
+
+    audio.onended = handleEnded;
+    audio.play().catch(() => {
+      // Si el navegador bloquea autoplay, el anfitrión igual avanza por tiempo
+      if (amIHost) {
+        const waitMs = Math.max(3000, (currentPlaybackItem.duration || 5) * 1000 + 1500);
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          advancePlaybackOrFinish(currentPlaybackIndex);
+        }, waitMs);
       }
     });
+
+    // Respaldo de seguridad por si onended no dispara en algún dispositivo móvil
+    if (amIHost) {
+      const safetyMs = Math.max(5000, (currentPlaybackItem.duration || 8) * 1000 + 4000);
+      const safetyTimer = setTimeout(() => {
+        advancePlaybackOrFinish(currentPlaybackIndex);
+      }, safetyMs);
+      return () => {
+        clearTimeout(safetyTimer);
+        if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      };
+    }
 
     return () => {
-      cancelled = true;
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
     };
-  }, [assignedAudio]);
+  }, [phase, currentPlaybackIndex, currentPlaybackItem, amIHost, advancePlaybackOrFinish]);
 
-  useEffect(() => {
-    setPlayers((prev) => {
-      const realPlayers = onlinePlayers.map((player) => ({
-        id: player.id,
-        name: player.name,
-        avatar: player.avatar,
-        score: scoresByPlayer[player.id] || 0,
-        isHost: player.isHost,
-      }));
-      return [...realPlayers, ...prev.filter((player) => player.isBot)];
-    });
-  }, [onlinePlayers, scoresByPlayer]);
-
-  const canUploadAudio = amIHost || allowGuestUploads;
-
-  const handleCopyInvite = () => {
-    const inviteText = `${window.location.origin}/?sala=${roomCode}&modo=imitation`;
-    navigator.clipboard.writeText(inviteText);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
-
-  // Cargar o mezclar el paquete de 15 audios predeterminados con un clic
-  const handleLoadDefaultPack = async () => {
-    const defaults = buildDefaultAudioPool(initialAudios);
-    const existingIds = new Set(audioPool.map((item) => item.id));
-    const missingPresets = defaults.filter((item) => !existingIds.has(item.id));
-    const mergedPool = [...audioPool, ...missingPresets];
-
-    setAudioPool(mergedPool);
-    if (amIHost) {
-      await broadcastEvent('SYNC_AUDIO_POOL', { audioPool: mergedPool });
-    }
-  };
-
-  const addReferenceAudio = async (fileOrBlob, title) => {
-    const publicUrl = await uploadRoomMedia(roomCode, fileOrBlob, 'ref_audio');
-    const newItem = {
-      id: crypto.randomUUID(),
-      title,
-      ownerId: currentPlayer.playerId,
-      ownerName: currentPlayer.name,
-      url: publicUrl,
+  const handleSendReaction = (option, customText = '') => {
+    if (!currentPlaybackItem) return;
+    const reaction = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      roundIndex,
+      targetPlayerId: currentPlaybackItem.playerId,
+      senderId: localPlayerId,
+      senderName: currentPlayer.name,
+      emoji: option?.emoji || '💬',
+      label: option?.label || '',
+      message: customText.trim().slice(0, 60),
     };
 
-    setAudioPool((prev) => [...prev, newItem]);
-    await broadcastEvent('ADD_REFERENCE_AUDIO', { audioItem: newItem });
+    setReactions((prev) => [...prev, reaction]);
+    spawnFloatingBubble(reaction);
+    broadcastEvent('IMITATION_REACTION', { reaction });
   };
 
-  const handleExit = async () => {
-    if (amIHost) {
-      try {
-        await cleanupRoomMedia(roomCode);
-      } catch (error) {
-        console.error('No se pudieron eliminar los archivos temporales de la sala:', error);
-        setRoomError('No se pudieron limpiar los archivos de la sala. Intenta salir de nuevo.');
-        return;
-      }
-    }
-    (onExit || onLeaveRoom)?.();
+  const handleSendMiniMessage = (e) => {
+    e.preventDefault();
+    if (!miniMessage.trim()) return;
+    handleSendReaction(null, miniMessage);
+    setMiniMessage('');
   };
 
-  // Subir archivo de audio de referencia al banco de la sala
-  const handleUploadReferenceFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !canUploadAudio) return;
-
-    const title = newAudioTitle.trim() || file.name.replace(/\.[^/.]+$/, '');
-    setUploadError('');
-    try {
-      await addReferenceAudio(file, title);
-      setNewAudioTitle('');
-    } catch (error) {
-      console.error('No se pudo subir el audio de referencia:', error);
-      setUploadError('No se pudo subir el audio. Inténtalo de nuevo.');
-    } finally {
-      e.target.value = '';
-    }
+  // ==========================================================================
+  // FASE 3: VOTACIÓN OPCIONAL Y RESULTADOS DE RONDA
+  // ==========================================================================
+  const handleCastVote = (targetPlayerId) => {
+    if (targetPlayerId === localPlayerId || votes[localPlayerId]) return;
+    setVotes((prev) => ({
+      ...prev,
+      [localPlayerId]: targetPlayerId,
+    }));
+    broadcastEvent('IMITATION_CAST_VOTE', {
+      voterId: localPlayerId,
+      targetPlayerId,
+    });
   };
 
-  // Guardar audio de referencia grabado desde el micrófono en el lobby
-  useEffect(() => {
-    const blob = lobbyRecorder.audioBlob;
-    if (blob && !lobbyRecorder.isRecording && processedLobbyBlobRef.current !== blob) {
-      processedLobbyBlobRef.current = blob;
-      const title =
-        newAudioTitle.trim() || `Audio de ${currentPlayer.name} #${audioPool.length + 1}`;
-      const addRecordedReference = async () => {
-        setUploadError('');
-        try {
-          await addReferenceAudio(blob, title);
-          setNewAudioTitle('');
-        } catch (error) {
-          console.error('No se pudo subir el audio grabado:', error);
-          setUploadError('No se pudo subir el audio grabado. Inténtalo de nuevo.');
-        } finally {
-          lobbyRecorder.resetRecording();
-        }
-      };
-      addRecordedReference();
-    }
-  }, [lobbyRecorder.audioBlob, lobbyRecorder.isRecording]);
-
-  // Botón de prueba rápida para simular invitados con audios propios
-  const handleAddDemoBots = () => {
-    const bots = createMockBotPlayers();
-    setPlayers((prev) => {
-      const withoutOldBots = prev.filter((p) => !p.isBot);
-      return [...withoutOldBots, ...bots];
+  const finalizeRoundResultsAsHost = useCallback(() => {
+    const results = computeRoundResults({
+      submissions: playbackQueue,
+      reactions,
+      votes,
     });
 
-    const botAudios = [
-      createSampleSynthAudio('demo-1', 'Tono Ascendente (Sofi)', 'bot-1', 'Sofi (Bot)', 240),
-      createSampleSynthAudio('demo-2', 'Melodía Grave (Mateo)', 'bot-2', 'Mateo (Bot)', 175),
-      createSampleSynthAudio('demo-3', 'Cadencia Rápida (Sofi)', 'bot-1', 'Sofi (Bot)', 310),
+    const nextTotals = { ...totalScores };
+    results.forEach((r) => {
+      nextTotals[r.playerId] = (nextTotals[r.playerId] || 0) + r.roundScore;
+    });
+
+    const nextHistory = [
+      ...matchHistory,
+      {
+        roundIndex,
+        challenge,
+        results,
+      },
     ];
 
-    setAudioPool((prev) => {
-      const withoutDemo = prev.filter((a) => !a.id.startsWith('demo-'));
-      return [...withoutDemo, ...botAudios];
+    setRoundResults(results);
+    setTotalScores(nextTotals);
+    setMatchHistory(nextHistory);
+    setPhase('RESULTS');
+
+    broadcastEvent('IMITATION_REVEAL_RESULTS', {
+      results,
+      totalScores: nextTotals,
+      matchHistory: nextHistory,
+    });
+  }, [
+    playbackQueue,
+    reactions,
+    votes,
+    totalScores,
+    matchHistory,
+    roundIndex,
+    challenge,
+    broadcastEvent,
+  ]);
+
+  useEffect(() => {
+    if (phase !== 'VOTING' || !votingEndsAt) return;
+
+    const timer = setInterval(() => {
+      const rem = Math.max(0, Math.ceil((votingEndsAt - Date.now()) / 1000));
+      setVotingSecondsLeft(rem);
+
+      if (amIHost && rem === 0) {
+        clearInterval(timer);
+        finalizeRoundResultsAsHost();
+      }
+    }, 250);
+
+    return () => clearInterval(timer);
+  }, [phase, votingEndsAt, amIHost, finalizeRoundResultsAsHost]);
+
+  // Si todos los jugadores conectados ya votaron, revelar resultados al instante
+  useEffect(() => {
+    if (!amIHost || phase !== 'VOTING' || players.length === 0) return;
+    const allVoted = players.every((p) => Boolean(votes[p.id]));
+    if (allVoted) {
+      const t = setTimeout(() => finalizeRoundResultsAsHost(), 500);
+      return () => clearTimeout(t);
+    }
+  }, [amIHost, phase, players, votes, finalizeRoundResultsAsHost]);
+
+  const handleToggleResultReplay = (item) => {
+    const audio = resultPreviewAudioRef.current;
+    if (!audio || !item?.audioUrl) return;
+
+    if (replayingResultPlayerId === item.playerId) {
+      audio.pause();
+      audio.currentTime = 0;
+      setReplayingResultPlayerId(null);
+    } else {
+      audio.src = item.audioUrl;
+      audio.currentTime = 0;
+      audio
+        .play()
+        .then(() => setReplayingResultPlayerId(item.playerId))
+        .catch(() => setReplayingResultPlayerId(null));
+    }
+  };
+
+  const handleNextStepFromResults = () => {
+    if (!amIHost) return;
+    const nextRound = roundIndex + 1;
+    if (nextRound < totalRounds) {
+      startNewRoundAsHost(nextRound, usedAudioIds);
+    } else {
+      setPhase('SUMMARY');
+      broadcastEvent('IMITATION_MATCH_SUMMARY', {
+        totalScores,
+        matchHistory,
+      });
+    }
+  };
+
+  const handleRestartFullMatch = () => {
+    if (!amIHost) return;
+    setTotalScores({});
+    setMatchHistory([]);
+    startNewRoundAsHost(0, []);
+  };
+
+  const handleGoToFinalPodium = () => {
+    const updatedPlayers = players.map((p) => ({
+      ...p,
+      score: totalScores[p.id] || 0,
+    }));
+
+    // Buscar el clip con más puntaje de toda la partida para el podio
+    let bestClip = null;
+    let bestScore = -1;
+    matchHistory.forEach((h) => {
+      h.results.forEach((r) => {
+        if (!r.skipped && r.audioUrl && r.roundScore > bestScore) {
+          bestScore = r.roundScore;
+          bestClip = {
+            playerName: r.playerName,
+            soundTitle: h.challenge?.title || 'Imitación épica',
+            audioUrl: r.audioUrl,
+          };
+        }
+      });
+    });
+
+    onGameEnd?.({
+      players: updatedPlayers,
+      scores: totalScores,
+      bestClip,
     });
   };
 
-  // Iniciar ronda
-  const startRound = (roundNum) => {
-    if (!amIHost) return;
-    const roundAssignments = assignAudiosForRound(players, audioPool, usedAudioIds);
-    const myAssigned = roundAssignments[currentPlayer.playerId];
-
-    setAssignments(roundAssignments);
-    setAssignedAudio(myAssigned);
-    setUsedAudioIds((prev) =>
-      new Set([...prev, ...Object.values(roundAssignments).map((audio) => audio.id)])
+  // ==========================================================================
+  // RENDERIZADO POR FASES
+  // ==========================================================================
+  const currentItemReactions = useMemo(() => {
+    if (!currentPlaybackItem) return [];
+    return reactions.filter(
+      (r) => r.targetPlayerId === currentPlaybackItem.playerId
     );
-    setHasRecordedTake(false);
-    setLastEvaluation(null);
-    stageRecorder.resetRecording();
-    setCurrentRound(roundNum);
-    setPhase('performing');
-    broadcastEvent('ROUND_STARTED', { assignments: roundAssignments, roundNum });
-  };
-
-  const handleStartMatch = async () => {
-    if (!amIHost || audioPool.length === 0) return;
-    setPlayers((prev) => prev.map((p) => ({ ...p, score: 0 })));
-    const resetScores = Object.fromEntries(
-      players.filter((player) => !player.isBot).map((player) => [player.id, 0])
-    );
-    setScoresByPlayer(resetScores);
-    await broadcastEvent('MATCH_STARTED', { scoresByPlayer: resetScores });
-    setUsedAudioIds(new Set());
-    setBestClip(null);
-    startRound(1);
-  };
-
-  // Cuando termina la grabación EN UNA SOLA TOMA en el escenario -> Evaluar automáticamente
-  useEffect(() => {
-    if (
-      phase === 'performing' &&
-      hasRecordedTake &&
-      !stageRecorder.isRecording &&
-      stageRecorder.audioBlob &&
-      assignedAudio &&
-      !isAnalyzing
-    ) {
-      const runEvaluation = async () => {
-        setIsAnalyzing(true);
-        const result = await evaluateVoiceSimilarity(assignedAudio.url, stageRecorder.audioBlob);
-
-        setScoresByPlayer((prev) => ({
-          ...prev,
-          [currentPlayer.playerId]: (prev[currentPlayer.playerId] || 0) + result.totalPoints,
-        }));
-        broadcastEvent('SCORE_UPDATED', { pointsEarned: result.totalPoints });
-
-        setPlayers((prevPlayers) =>
-          prevPlayers.map((p) => {
-            if (p.id === currentPlayer.playerId) {
-              return { ...p, score: p.score + result.totalPoints };
-            }
-            if (p.isBot) {
-              const botRoundScore = Math.floor(420 + Math.random() * 430);
-              return { ...p, score: p.score + botRoundScore };
-            }
-            return p;
-          })
-        );
-
-        setBestClip((prevBest) => {
-          if (!prevBest || result.totalPoints >= prevBest.score) {
-            return {
-              playerName: currentPlayer.name,
-              soundTitle: assignedAudio.title,
-              audioUrl: stageRecorder.audioUrl,
-              score: result.totalPoints,
-            };
-          }
-          return prevBest;
-        });
-
-        setLastEvaluation({
-          ...result,
-          imitationUrl: stageRecorder.audioUrl,
-          originalAudio: assignedAudio,
-        });
-
-        setIsAnalyzing(false);
-        setPhase('roundResult');
-      };
-
-      runEvaluation();
-    }
-  }, [
-    phase,
-    hasRecordedTake,
-    stageRecorder.isRecording,
-    stageRecorder.audioBlob,
-    assignedAudio,
-  ]);
-
-  // Inicia grabación con la duración exacta (en segundos) del audio asignado
-  const handleStartSingleTake = () => {
-    if (hasRecordedTake) return;
-    setHasRecordedTake(true);
-    stageRecorder.startRecording(assignedDurationSec);
-  };
-
-  const sortedLeaderboard = [...players].sort((a, b) => b.score - a.score);
-
-  const handleFinishMatch = () => {
-    broadcastEvent('MATCH_FINISHED');
-    const finishCallback = onGameEnd || onFinishGame;
-    if (finishCallback) {
-      finishCallback({
-        players: sortedLeaderboard,
-        scores: scoresByPlayer,
-        bestClip,
-      });
-    } else {
-      setPhase('finalPodium');
-    }
-  };
+  }, [reactions, currentPlaybackItem]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
-      {/* BARRA SUPERIOR DE SALA */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-900 px-5 py-3.5 text-white shadow-lg">
-        <button
-          onClick={handleExit}
-          className="flex items-center gap-2 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Salir de la Sala
-        </button>
+    <div className="mimic-stage-shell">
+      {/* Elementos de audio ocultos controlados por React */}
+      <audio
+        ref={refAudioRef}
+        src={challenge?.url || ''}
+        onEnded={() => setIsPlayingReference(false)}
+      />
+      <audio
+        ref={localPreviewAudioRef}
+        src={localTakeUrl || ''}
+        onEnded={() => setIsPlayingLocalTake(false)}
+      />
+      <audio
+        ref={groupAudioRef}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          if (el.duration > 0) {
+            setPlaybackProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+          }
+        }}
+      />
+      <audio
+        ref={resultPreviewAudioRef}
+        onEnded={() => setReplayingResultPlayerId(null)}
+      />
 
-        <div className="flex items-center gap-3">
-          <span className="rounded-lg border border-purple-500/30 bg-purple-600/30 px-2.5 py-1 text-xs font-extrabold text-purple-300">
-            MODO IMITACIÓN
-          </span>
-          <span className="text-sm font-bold text-slate-200">
-            Sala Privada: <strong className="font-mono text-amber-400">{roomCode}</strong>
+      {/* Cabecera superior con progreso de rondas */}
+      <header className="mimic-topbar">
+        <div className="mimic-round-pill">
+          <Sparkles className="h-4 w-4 text-[#FFD166]" />
+          <span>
+            RONDA <strong>{roundIndex + 1}</strong> DE <strong>{totalRounds}</strong>
           </span>
         </div>
 
-        <button
-          onClick={handleCopyInvite}
-          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-        >
-          {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-          {copiedCode ? '¡Enlace copiado!' : 'Invitar amigos'}
-        </button>
+        <div className="mimic-room-badge">
+          Sala <strong>{roomCode || 'LOCAL'}</strong>
+        </div>
+
+        {phase === 'RECORDING' && (
+          <div
+            className={`mimic-timer-pill ${secondsLeft <= 5 ? 'is-urgent' : ''}`}
+          >
+            <Clock className="h-4 w-4" />
+            <span>{secondsLeft}s</span>
+          </div>
+        )}
+
+        {onLeaveRoom && (
+          <button
+            type="button"
+            className="mimic-btn-ghost mimic-btn-sm"
+            onClick={onLeaveRoom}
+          >
+            Salir
+          </button>
+        )}
       </header>
 
-      {(uploadError || roomError) && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
-        >
-          {uploadError || roomError}
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* FASE 1: LOBBY DE SALA Y BANCO DE AUDIOS                               */}
-      {/* ===================================================================== */}
-      {phase === 'lobby' && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Columna Izquierda: Jugadores y Permisos del Anfitrión */}
-          <div className="space-y-5 lg:col-span-5">
-            <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-lg font-extrabold text-stone-800">
-                  <Users className="h-5 w-5 text-purple-600" />
-                  Participantes ({players.length})
-                </h2>
-                <button
-                  type="button"
-                  disabled={!amIHost}
-                  onClick={handleAddDemoBots}
-                  className="flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1.5 text-[11px] font-bold text-stone-600 hover:bg-stone-200 disabled:opacity-50"
-                >
-                  <Bot className="h-3.5 w-3.5" />
-                  Simular invitados
-                </button>
-              </div>
-
-              <div className="mt-4 space-y-2.5">
-                {players.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-2xl border border-stone-100 bg-stone-50 px-3.5 py-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      <AvatarRenderer config={p.avatar} crop="bust" size={44} />
-                      <div>
-                        <p className="text-sm font-bold text-stone-800">{p.name}</p>
-                        <p className="text-[11px] font-semibold text-stone-400">
-                          {p.isHost ? 'Anfitrión de la sala' : 'Invitado'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                      Listo
-                    </span>
-                  </div>
-                ))}
-              </div>
+      {/* ====================================================================
+          1. FASE DE IMITACIÓN (TODOS ESCUCHAN EL MISMO AUDIO Y GRABAN)
+         ==================================================================== */}
+      {phase === 'RECORDING' && (
+        <main className="mimic-main-container mimic-fade-in">
+          {/* Tarjeta del desafío compartido */}
+          <section
+            className="mimic-challenge-card"
+            style={{ '--challenge-accent': challenge?.color || '#6BBBF6' }}
+          >
+            <div className="mimic-challenge-illustration">
+              <span>{challenge?.emoji || '🎙️'}</span>
             </div>
 
-            {/* Panel de Configuración y Permisos del Anfitrión */}
-            <div className="space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-md">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-stone-700">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  Reglas de la Sala
-                </h3>
-                <span className="text-[11px] font-semibold text-stone-500">
-                  {amIHost ? 'Eres el anfitrión' : 'Invitado'}
+            <div className="mimic-challenge-info">
+              <div className="mimic-challenge-tags">
+                <span className="mimic-category-chip">
+                  {challenge?.category || 'Desafío de voz'}
+                </span>
+                <span className="mimic-duration-chip">
+                  ⏱ {challengeDuration.toFixed(1)}s
                 </span>
               </div>
 
-              <div className="flex items-center justify-between rounded-2xl bg-stone-50 p-3.5">
-                <div className="pr-3">
-                  <p className="text-sm font-bold text-stone-800">
-                    Permitir audios de invitados
-                  </p>
-                  <p className="text-xs text-stone-500">
-                    Si está activo, todos pueden subir audios; si no, solo el anfitrión.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!amIHost}
-                  onClick={() => {
-                    const nextAllowGuestUploads = !allowGuestUploads;
-                    setAllowGuestUploads(nextAllowGuestUploads);
-                    broadcastEvent('ROOM_SETTINGS_UPDATED', {
-                      allowGuestUploads: nextAllowGuestUploads,
-                      totalRounds,
-                    });
-                  }}
-                  className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors ${
-                    allowGuestUploads ? 'bg-purple-600' : 'bg-stone-300'
-                  } ${!amIHost ? 'cursor-not-allowed opacity-50' : ''}`}
-                >
-                  <div
-                    className={`h-5 w-5 rounded-full bg-white transition-transform ${
-                      allowGuestUploads ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
+              <h1 className="mimic-challenge-title">
+                {challenge?.title || 'Preparando audio...'}
+              </h1>
+              <p className="mimic-challenge-desc">
+                {challenge?.description ||
+                  'Escuchá el audio original y grabá tu mejor imitación.'}
+              </p>
 
-              <div className="flex items-center justify-between rounded-2xl bg-stone-50 p-3.5">
-                <span className="text-sm font-bold text-stone-800">Cantidad de rondas</span>
-                <div className="flex gap-1.5">
-                  {[2, 3, 5].map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      disabled={!amIHost}
-                      onClick={() => {
-                        setTotalRounds(num);
-                        broadcastEvent('ROOM_SETTINGS_UPDATED', {
-                          allowGuestUploads,
-                          totalRounds: num,
-                        });
-                      }}
-                      className={`h-8 w-8 rounded-lg text-xs font-extrabold ${
-                        totalRounds === num
-                          ? 'bg-purple-600 text-white'
-                          : 'border border-stone-200 bg-white text-stone-600'
-                      }`}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Columna Derecha: Banco de Audios de Referencia */}
-          <div className="flex flex-col justify-between rounded-3xl border border-stone-200 bg-white p-6 shadow-md lg:col-span-7">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-xl font-extrabold text-stone-800">
-                    Banco de Audios de Referencia ({audioPool.length})
-                  </h2>
-                  <p className="text-xs text-stone-500">
-                    Cada jugador recibirá un audio distinto y grabará exactamente durante los segundos que dure ese audio.
-                  </p>
-                </div>
-
-                {amIHost && (
-                  <button
-                    type="button"
-                    onClick={handleLoadDefaultPack}
-                    className="flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-extrabold text-purple-800 transition-colors hover:bg-purple-100"
-                  >
-                    <PackagePlus className="h-4 w-4" />
-                    Cargar paquete predeterminado
-                  </button>
-                )}
-              </div>
-
-              {/* Zona para subir o grabar audio */}
-              {canUploadAudio ? (
-                <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/50 p-4">
-                  <input
-                    type="text"
-                    value={newAudioTitle}
-                    onChange={(e) => setNewAudioTitle(e.target.value)}
-                    placeholder="Nombre o pista del audio (ej. 'Risa malvada', 'Frase de película')..."
-                    className="w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-800 placeholder-stone-400 focus:border-purple-500 focus:outline-none"
-                  />
-
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2.5 text-xs font-bold text-purple-800 shadow-sm hover:bg-purple-100/60">
-                      <Upload className="h-4 w-4" />
-                      Subir archivo de audio
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={handleUploadReferenceFile}
-                        className="sr-only"
-                      />
-                    </label>
-
-                    {!lobbyRecorder.isRecording ? (
-                      <button
-                        type="button"
-                        onClick={() => lobbyRecorder.startRecording(12)}
-                        className="flex items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-purple-700"
-                      >
-                        <Mic className="h-4 w-4" />
-                        Grabar audio propio
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={lobbyRecorder.stopRecording}
-                        className="flex animate-pulse items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white"
-                      >
-                        <Square className="h-4 w-4 fill-white" />
-                        Guardar ({lobbyRecorder.remainingSec.toFixed(1)}s)
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-800">
-                  <Lock className="h-5 w-5 shrink-0 text-amber-600" />
-                  El anfitrión ha restringido la subida de audios. Solo él puede agregar audios en esta sala.
-                </div>
-              )}
-
-              {/* Lista de audios cargados */}
-              <div className="max-h-[270px] space-y-2 overflow-y-auto pr-1">
-                {audioPool.length === 0 ? (
-                  <div className="rounded-2xl border-2 border-dashed border-stone-200 py-10 text-center text-xs font-medium text-stone-400">
-                    No hay audios en la sala. Haz clic en "Cargar paquete predeterminado" o sube uno propio.
-                  </div>
-                ) : (
-                  audioPool.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-stone-800">{item.title}</p>
-                        <p className="text-[11px] text-stone-500">
-                          {item.isPreset ? 'Paquete predeterminado' : `Subido por: ${item.ownerName}`}
-                        </p>
-                      </div>
-                      <audio controls src={item.url} className="h-8 w-44" />
-                      {(amIHost || item.ownerId === currentPlayer.playerId) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAudioPool((prev) => prev.filter((a) => a.id !== item.id));
-                            broadcastEvent('REMOVE_REFERENCE_AUDIO', { audioId: item.id });
-                          }}
-                          className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="mt-6 border-t border-stone-100 pt-4">
               <button
                 type="button"
-                disabled={!amIHost || audioPool.length === 0}
-                onClick={handleStartMatch}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-lg transition-all hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-stone-300"
+                className="mimic-btn-3d mimic-btn-blue"
+                disabled={!challenge?.url}
+                onClick={handleToggleReferenceAudio}
               >
-                <Sparkles className="h-4 w-4" />
-                Comenzar Partida ({totalRounds} rondas)
+                {isPlayingReference ? (
+                  <>
+                    <Pause className="h-5 w-5" /> Detener audio original
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-5 w-5" /> Escuchar audio original
+                  </>
+                )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </section>
 
-      {/* ===================================================================== */}
-      {/* FASE 2: ACTUACIÓN EN EL ESCENARIO (DURACIÓN EXACTA DEL AUDIO)         */}
-      {/* ===================================================================== */}
-      {phase === 'performing' && assignedAudio && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between rounded-2xl border border-stone-200 bg-white px-6 py-3 shadow-sm">
-            <span className="text-sm font-extrabold text-purple-700">
-              Ronda {currentRound} de {totalRounds}
-            </span>
-            <span className="rounded-full bg-amber-100 px-3.5 py-1 text-xs font-extrabold text-amber-900">
-              Tus puntos acumulados: {players.find((p) => p.id === currentPlayer.playerId)?.score || 0} pts
-            </span>
-          </div>
-
-          {/* Escenario con Avatar y Micrófono */}
-          <div className="relative overflow-hidden rounded-3xl border-4 border-slate-800 bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 shadow-2xl">
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-rose-950 via-rose-900/80 to-transparent sm:w-28" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-rose-950 via-rose-900/80 to-transparent sm:w-28" />
-            <div
-              className="pointer-events-none absolute left-1/2 top-0 h-full w-[420px] -translate-x-1/2 opacity-40"
-              style={{
-                background:
-                  'radial-gradient(ellipse at 50% 15%, rgba(253, 224, 71, 0.45) 0%, rgba(253, 224, 71, 0.08) 55%, transparent 75%)',
-              }}
-            />
-
-            <div className="relative z-10 flex justify-center pt-5">
-              <div
-                className={`rounded-lg border-2 px-4 py-1 text-xs font-black tracking-[0.25em] ${
-                  stageRecorder.isRecording
-                    ? 'border-red-400 bg-red-600 text-white shadow-[0_0_20px_rgba(239,68,68,0.8)]'
-                    : 'border-slate-700 bg-slate-900/80 text-slate-400'
-                }`}
-              >
-                {stageRecorder.isRecording
-                  ? `GRABANDO (${stageRecorder.remainingSec.toFixed(1)}s)`
-                  : 'EN ESCENA'}
+          {/* Cabina de grabación personal */}
+          <section className="mimic-recorder-card">
+            {micError && (
+              <div className="mimic-alert-error">
+                <AlertCircle className="h-5 w-5 shrink-0" />
+                <span>{micError}</span>
               </div>
-            </div>
+            )}
 
-            <div className="relative z-10 flex h-[360px] flex-col items-center justify-end pb-8">
-              <div className="mb-1 rounded-full border border-white/15 bg-black/50 px-4 py-1 text-xs font-bold text-white">
-                {currentPlayer.name}
-              </div>
-
-              <div className="relative flex items-end justify-center">
-                <AvatarRenderer
-                  config={currentPlayer.avatar}
-                  isTalking={stageRecorder.isSpeaking}
-                  crop="full"
-                  size={200}
-                />
-                <div className="absolute bottom-1 z-20 translate-y-1">
-                  <MicrophoneStand
-                    isActive={stageRecorder.isRecording}
-                    isSpeaking={stageRecorder.isSpeaking}
-                    volume={stageRecorder.volume}
-                  />
+            {hasConfirmedTake ? (
+              <div className="mimic-confirmed-box">
+                <div className="mimic-confirmed-badge">
+                  <Check className="h-6 w-6" />
                 </div>
-              </div>
-            </div>
-
-            <div className="h-10 w-full border-t-2 border-amber-700/50 bg-gradient-to-b from-amber-950 to-stone-950" />
-          </div>
-
-          {/* Panel de Audio Asignado y Grabación Sincronizada */}
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="space-y-3 rounded-3xl border border-stone-200 bg-white p-6 shadow-md">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold text-purple-800">
-                  Paso 1 · Escucha tu audio asignado
-                </span>
-                <span className="flex items-center gap-1 rounded-full bg-stone-100 px-3 py-1 font-mono text-xs font-extrabold text-stone-700">
-                  <Clock className="h-3.5 w-3.5 text-purple-600" />
-                  Duración: {assignedDurationSec.toFixed(1)}s
-                </span>
-              </div>
-              <h3 className="text-lg font-extrabold text-stone-800">
-                "{assignedAudio.title}"
-              </h3>
-              <p className="text-xs text-stone-500">
-                Original de <strong>{assignedAudio.ownerName}</strong>. Tendrás exactamente{' '}
-                <strong>{assignedDurationSec.toFixed(1)} segundos</strong> para imitarlo.
-              </p>
-              <audio controls src={assignedAudio.url} className="h-10 w-full" />
-            </div>
-
-            <div className="flex flex-col justify-between space-y-4 rounded-3xl border border-stone-200 bg-white p-6 shadow-md">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="inline-block rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
-                    Paso 2 · Imita en una sola toma
-                  </span>
-                  <span className="font-mono text-xs font-extrabold text-rose-600">
-                    {stageRecorder.elapsedSec.toFixed(1)}s / {assignedDurationSec.toFixed(1)}s
-                  </span>
-                </div>
-
-                {/* Barra de progreso sincronizada con la duración exacta del audio */}
-                <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-75 ${
-                      stageRecorder.isRecording ? 'bg-rose-600' : 'bg-stone-300'
-                    }`}
-                    style={{ width: `${stageRecorder.progressPercent}%` }}
-                  />
-                </div>
-
-                <p className="mt-2 text-xs text-stone-500">
-                  La grabación se detendrá automáticamente al cumplir los{' '}
-                  <strong>{assignedDurationSec.toFixed(1)}s</strong> del audio original.
+                <h3>¡Tu imitación quedó guardada!</h3>
+                <p>
+                  Esperando a que los demás terminen para escuchar todas las
+                  versiones juntos...
                 </p>
               </div>
-
-              {isAnalyzing ? (
-                <div className="animate-pulse rounded-2xl bg-indigo-50 py-4 text-center text-sm font-extrabold text-indigo-800">
-                  Analizando tono, ritmo y forma de onda...
+            ) : (
+              <>
+                <div className="mimic-recorder-controls">
+                  {!isRecordingLocal ? (
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-pink mimic-btn-record-big"
+                      onClick={startLocalRecording}
+                    >
+                      <Mic className="h-6 w-6" />
+                      <span>
+                        {localTakeUrl ? 'Grabar de nuevo' : 'Grabar mi imitación'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-danger mimic-btn-record-big is-pulsing"
+                      onClick={stopLocalRecording}
+                    >
+                      <Square className="h-6 w-6" />
+                      <span>Detener grabación</span>
+                    </button>
+                  )}
                 </div>
-              ) : !stageRecorder.isRecording ? (
-                <button
-                  type="button"
-                  disabled={hasRecordedTake}
-                  onClick={handleStartSingleTake}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-rose-600 py-3.5 text-sm font-extrabold text-white shadow-md hover:bg-rose-700 disabled:bg-stone-300"
-                >
-                  <Mic className="h-4 w-4" />
-                  Grabar Imitación ({assignedDurationSec.toFixed(1)}s · 1 toma)
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={stageRecorder.stopRecording}
-                  className="flex w-full animate-pulse items-center justify-center gap-2 rounded-2xl bg-slate-900 py-3.5 text-sm font-extrabold text-white shadow-md"
-                >
-                  <Square className="h-4 w-4 fill-red-500 text-red-500" />
-                  Finalizar toma ({stageRecorder.remainingSec.toFixed(1)}s restantes)
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* ===================================================================== */}
-      {/* FASE 3: RESULTADO ACÚSTICO DE LA RONDA Y TABLA ACUMULADA              */}
-      {/* ===================================================================== */}
-      {phase === 'roundResult' && lastEvaluation && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-6 rounded-3xl border border-stone-200 bg-white p-6 shadow-lg lg:col-span-7">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-4">
-              <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-purple-600">
-                  Evaluación de la Ronda {currentRound}
-                </span>
-                <h2 className="text-2xl font-extrabold text-stone-800">
-                  +{lastEvaluation.totalPoints} puntos
-                </h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <AvatarRenderer
-                  config={currentPlayer.avatar}
-                  isTalking={isPlayingResultImit}
-                  crop="bust"
-                  size={68}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <div className="mb-1 flex justify-between text-xs font-bold text-stone-700">
-                  <span className="flex items-center gap-1.5">
-                    <Music className="h-4 w-4 text-purple-600" />
-                    Tono y Entonación
-                  </span>
-                  <span>{lastEvaluation.toneScore}%</span>
-                </div>
-                <div className="h-3 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-purple-600 transition-all duration-500"
-                    style={{ width: `${lastEvaluation.toneScore}%` }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between text-xs font-bold text-stone-700">
-                  <span className="flex items-center gap-1.5">
-                    <Activity className="h-4 w-4 text-emerald-600" />
-                    Ritmo y Cadencia
-                  </span>
-                  <span>{lastEvaluation.rhythmScore}%</span>
-                </div>
-                <div className="h-3 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-emerald-600 transition-all duration-500"
-                    style={{ width: `${lastEvaluation.rhythmScore}%` }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between text-xs font-bold text-stone-700">
-                  <span className="flex items-center gap-1.5">
-                    <Waves className="h-4 w-4 text-amber-500" />
-                    Forma de Onda
-                  </span>
-                  <span>{lastEvaluation.waveformScore}%</span>
-                </div>
-                <div className="h-3 overflow-hidden rounded-full bg-stone-100">
-                  <div
-                    className="h-full rounded-full bg-amber-500 transition-all duration-500"
-                    style={{ width: `${lastEvaluation.waveformScore}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-3 rounded-2xl bg-stone-50 p-4 sm:grid-cols-2">
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase text-stone-500">
-                  Audio Original
-                </p>
-                <audio controls src={lastEvaluation.originalAudio.url} className="h-9 w-full" />
-              </div>
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase text-purple-700">
-                  Tu Imitación
-                </p>
-                <audio
-                  ref={resultImitAudioRef}
-                  controls
-                  src={lastEvaluation.imitationUrl}
-                  className="h-9 w-full"
-                />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!amIHost) return;
-                if (currentRound < totalRounds) {
-                  startRound(currentRound + 1);
-                } else {
-                  handleFinishMatch();
-                }
-              }}
-              disabled={!amIHost}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 py-3.5 text-sm font-extrabold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-stone-400"
-            >
-              {!amIHost ? (
-                'Esperando al anfitrión para continuar'
-              ) : currentRound < totalRounds ? (
-                <>
-                  Siguiente Ronda ({currentRound + 1} de {totalRounds})
-                  <ChevronRight className="h-4 w-4" />
-                </>
-              ) : (
-                <>
-                  <Trophy className="h-4 w-4 text-amber-400" />
-                  Ver Ganador Final
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-lg lg:col-span-5">
-            <h3 className="flex items-center gap-2 text-lg font-extrabold text-stone-800">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              Tabla Acumulada
-            </h3>
-            <p className="text-xs text-stone-500">Los puntos se suman ronda tras ronda.</p>
-
-            <div className="mt-4 space-y-2.5">
-              {sortedLeaderboard.map((player, index) => (
-                <div
-                  key={player.id}
-                  className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 ${
-                    index === 0
-                      ? 'border-amber-300 bg-amber-50/70'
-                      : 'border-stone-100 bg-stone-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-black text-white">
-                      {index + 1}
-                    </span>
-                    <AvatarRenderer config={player.avatar} crop="bust" size={42} />
-                    <span className="text-sm font-bold text-stone-800">{player.name}</span>
+                {/* Indicador visual de grabación y volumen */}
+                <div className="mimic-meter-wrapper">
+                  <div className="mimic-meter-status">
+                    {isRecordingLocal ? (
+                      <span className="text-[#FF6B6B] font-black">
+                        ● GRABANDO TU VOZ...
+                      </span>
+                    ) : localTakeUrl ? (
+                      <span className="text-[#ADF1C6] font-bold">
+                        ✓ Toma lista para escuchar o confirmar
+                      </span>
+                    ) : (
+                      <span className="text-[#C1B3F1]">
+                        {micPermission === 'ready'
+                          ? 'Micrófono listo'
+                          : 'Presioná grabar para activar tu micrófono'}
+                      </span>
+                    )}
                   </div>
-                  <span className="font-mono text-sm font-black text-purple-700">
-                    {player.score} pts
-                  </span>
+                  <div className="mimic-meter-bar">
+                    <div
+                      className="mimic-meter-fill"
+                      style={{ width: `${isRecordingLocal ? micVolume : 0}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Escuchar toma propia y Confirmar */}
+                {localTakeUrl && !isRecordingLocal && (
+                  <div className="mimic-preview-actions">
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-lavender"
+                      onClick={handleToggleLocalTakePreview}
+                    >
+                      {isPlayingLocalTake ? (
+                        <>
+                          <Pause className="h-4 w-4" /> Pausar mi voz
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-4 w-4" /> Escuchar mi grabación
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-lavender"
+                      onClick={startLocalRecording}
+                    >
+                      <RotateCcw className="h-4 w-4" /> Repetir
+                    </button>
+
+                    <button
+                      type="button"
+                      className="mimic-btn-3d mimic-btn-mint"
+                      disabled={isSubmittingTake}
+                      onClick={() => handleConfirmImitation(localTakeBlob, false)}
+                    >
+                      <Check className="h-5 w-5" />
+                      <span>
+                        {isSubmittingTake
+                          ? 'Guardando...'
+                          : '¡Confirmar imitación!'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* Estado de todos los participantes en vivo */}
+          <section className="mimic-players-status-grid">
+            {players.map((p) => {
+              const status = submissions[p.id]
+                ? 'confirmed'
+                : playerStatuses[p.id] || 'pending';
+
+              return (
+                <div
+                  key={p.id}
+                  className={`mimic-player-status-card is-${status}`}
+                >
+                  <SafePlayerAvatar avatar={p.avatar} name={p.name} size="sm" />
+                  <div className="mimic-player-status-meta">
+                    <strong>{p.name}</strong>
+                    <span className={`mimic-status-tag tag-${status}`}>
+                      {status === 'confirmed'
+                        ? '✅ Terminado'
+                        : status === 'recording'
+                        ? '🎙️ Grabando...'
+                        : '⏳ Pendiente'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        </main>
+      )}
+
+      {/* ====================================================================
+          2. FASE DE REPRODUCCIÓN GRUPAL ("¡HORA DE LAS IMITACIONES!")
+         ==================================================================== */}
+      {phase === 'PLAYBACK' && currentPlaybackItem && (
+        <main className="mimic-main-container mimic-fade-in">
+          <div className="mimic-phase-banner">
+            <h2>🎭 ¡Hora de las imitaciones!</h2>
+            <p>
+              Interpretación <strong>{currentPlaybackIndex + 1}</strong> de{' '}
+              <strong>{playbackQueue.length}</strong> · Desafío:{' '}
+              <strong>{challenge?.title}</strong>
+            </p>
+          </div>
+
+          {/* Escenario principal del jugador que suena ahora */}
+          <section className="mimic-spotlight-card">
+            {/* Burbujas animadas de reacciones */}
+            <div className="mimic-floating-layer" aria-hidden="true">
+              {floatingBubbles.map((b) => (
+                <div
+                  key={b.bubbleId}
+                  className="mimic-floating-bubble"
+                  style={{ left: `${b.leftOffset}%` }}
+                >
+                  <span className="text-2xl">{b.emoji}</span>
+                  {b.message && (
+                    <span className="mimic-bubble-text">{b.message}</span>
+                  )}
+                  <small>{b.senderName}</small>
                 </div>
               ))}
             </div>
-          </div>
-        </div>
+
+            <div className="mimic-now-playing-badge">
+              <Volume2 className="h-4 w-4 animate-bounce" />
+              <span>SONANDO AHORA</span>
+            </div>
+
+            <SafePlayerAvatar
+              avatar={currentPlaybackItem.playerAvatar}
+              name={currentPlaybackItem.playerName}
+              size="xl"
+            />
+
+            <h3 className="mimic-spotlight-name">
+              {currentPlaybackItem.playerName}
+            </h3>
+
+            {currentPlaybackItem.skipped ? (
+              <p className="mimic-skipped-note">
+                🙊 No llegó a grabar a tiempo en esta ronda
+              </p>
+            ) : (
+              <div className="mimic-playback-progress-box">
+                <div className="mimic-playback-bar">
+                  <div
+                    className="mimic-playback-fill"
+                    style={{ width: `${playbackProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Barra de reacciones divertidas y mini-mensajes */}
+            <div className="mimic-reactions-dock">
+              <div className="mimic-reaction-buttons">
+                {REACTION_OPTIONS.map((opt) => {
+                  const count = currentItemReactions.filter(
+                    (r) => r.emoji === opt.emoji
+                  ).length;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="mimic-reaction-btn"
+                      onClick={() => handleSendReaction(opt)}
+                    >
+                      <span className="text-xl">{opt.emoji}</span>
+                      <span>{opt.label}</span>
+                      {count > 0 && (
+                        <strong className="mimic-reaction-count">{count}</strong>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form
+                onSubmit={handleSendMiniMessage}
+                className="mimic-minimsg-form"
+              >
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={miniMessage}
+                  onChange={(e) => setMiniMessage(e.target.value)}
+                  placeholder="Mandá un comentario rápido..."
+                />
+                <button
+                  type="submit"
+                  className="mimic-btn-3d mimic-btn-blue mimic-btn-sm"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </form>
+            </div>
+          </section>
+
+          {/* Cola de participantes (escuchados / actual / siguientes) */}
+          <section className="mimic-queue-strip">
+            {playbackQueue.map((item, idx) => {
+              const state =
+                idx < currentPlaybackIndex
+                  ? 'heard'
+                  : idx === currentPlaybackIndex
+                  ? 'playing'
+                  : 'upcoming';
+
+              return (
+                <div key={item.playerId} className={`mimic-queue-chip is-${state}`}>
+                  <SafePlayerAvatar
+                    avatar={item.playerAvatar}
+                    name={item.playerName}
+                    size="xs"
+                  />
+                  <span>{item.playerName}</span>
+                  <small>
+                    {state === 'heard'
+                      ? '✓ Escuchado'
+                      : state === 'playing'
+                      ? '🔊 Sonando'
+                      : 'En cola'}
+                  </small>
+                </div>
+              );
+            })}
+          </section>
+        </main>
       )}
 
-      {/* ===================================================================== */}
-      {/* FASE 4: PODIO FINAL (FALLBACK SI NO SE PASA onGameEnd)                */}
-      {/* ===================================================================== */}
-      {phase === 'finalPodium' && (
-        <div className="rounded-3xl border border-stone-200 bg-gradient-to-b from-slate-900 to-indigo-950 p-8 text-center text-white shadow-2xl">
-          <Trophy className="mx-auto h-12 w-12 text-amber-400" />
-          <h2 className="mt-2 text-3xl font-black tracking-tight">
-            ¡Ganador: {sortedLeaderboard[0]?.name}!
-          </h2>
-          <p className="mt-1 text-sm text-indigo-200">
-            Puntaje total acumulado tras {totalRounds} rondas:{' '}
-            <strong className="text-amber-300">{sortedLeaderboard[0]?.score} puntos</strong>
-          </p>
-
-          <div className="my-6 flex justify-center">
-            <AvatarRenderer
-              config={sortedLeaderboard[0]?.avatar}
-              isTalking={true}
-              crop="full"
-              size={180}
-            />
+      {/* ====================================================================
+          3. FASE DE VOTACIÓN OPCIONAL
+         ==================================================================== */}
+      {phase === 'VOTING' && (
+        <main className="mimic-main-container mimic-fade-in">
+          <div className="mimic-phase-banner">
+            <h2>🗳️ ¡Votá tu imitación favorita!</h2>
+            <p>
+              Elegí la interpretación que más te gustó (no podés votarte a vos
+              mismo) · Tiempo restante: <strong>{votingSecondsLeft}s</strong>
+            </p>
           </div>
 
-          <div className="mx-auto max-w-md space-y-2 text-left">
-            {sortedLeaderboard.map((p, idx) => (
+          <div className="mimic-voting-grid">
+            {playbackQueue.map((item) => {
+              const isSelf = item.playerId === localPlayerId;
+              const isVotedByMe = votes[localPlayerId] === item.playerId;
+              const cannotVote = isSelf || item.skipped || Boolean(votes[localPlayerId]);
+
+              return (
+                <div
+                  key={item.playerId}
+                  className={`mimic-vote-card ${isVotedByMe ? 'is-voted' : ''}`}
+                >
+                  <SafePlayerAvatar
+                    avatar={item.playerAvatar}
+                    name={item.playerName}
+                    size="md"
+                  />
+                  <strong>{item.playerName}</strong>
+
+                  {!item.skipped && item.audioUrl && (
+                    <button
+                      type="button"
+                      className="mimic-btn-ghost mimic-btn-sm"
+                      onClick={() => handleToggleResultReplay(item)}
+                    >
+                      {replayingResultPlayerId === item.playerId ? (
+                        <>
+                          <Pause className="h-4 w-4" /> Pausar
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-4 w-4" /> Volver a oír
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`mimic-btn-3d ${
+                      isVotedByMe ? 'mimic-btn-mint' : 'mimic-btn-blue'
+                    }`}
+                    disabled={cannotVote}
+                    onClick={() => handleCastVote(item.playerId)}
+                  >
+                    {isSelf
+                      ? 'Tu imitación'
+                      : isVotedByMe
+                      ? '✅ ¡Votado!'
+                      : item.skipped
+                      ? 'Sin audio'
+                      : '⭐ Votar'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </main>
+      )}
+
+      {/* ====================================================================
+          4. RESULTADOS DE LA RONDA Y DISTINCIONES
+         ==================================================================== */}
+      {phase === 'RESULTS' && (
+        <main className="mimic-main-container mimic-fade-in">
+          <div className="mimic-phase-banner">
+            <h2>✨ Resultados de la Ronda {roundIndex + 1}</h2>
+            <p>
+              Desafío: <strong>{challenge?.title}</strong>
+            </p>
+          </div>
+
+          <div className="mimic-results-list">
+            {roundResults.map((res, idx) => (
               <div
-                key={p.id}
-                className="flex items-center justify-between rounded-xl bg-white/10 px-4 py-2.5 text-sm"
+                key={res.playerId}
+                className={`mimic-result-row ${idx === 0 ? 'is-round-winner' : ''}`}
               >
-                <span>
-                  <strong>#{idx + 1}</strong> {p.name}
-                </span>
-                <span className="font-mono font-bold text-amber-300">{p.score} pts</span>
+                <div className="mimic-result-rank">#{idx + 1}</div>
+                <SafePlayerAvatar
+                  avatar={res.playerAvatar}
+                  name={res.playerName}
+                  size="md"
+                />
+
+                <div className="mimic-result-body">
+                  <div className="mimic-result-header">
+                    <strong>{res.playerName}</strong>
+                    <span className="mimic-points-badge">
+                      +{res.roundScore} pts (Total: {totalScores[res.playerId] || res.roundScore})
+                    </span>
+                  </div>
+
+                  {/* Distinciones divertidas */}
+                  {res.awards?.length > 0 && (
+                    <div className="mimic-awards-row">
+                      {res.awards.map((aw) => (
+                        <span key={aw.id} className="mimic-award-pill">
+                          {aw.icon} {aw.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Reacciones y comentarios recibidos */}
+                  <div className="mimic-result-stats">
+                    <span>😂 {res.laughCount}</span>
+                    <span>⭐ {res.starCount}</span>
+                    <span>😭 {res.disasterCount}</span>
+                    {votingEnabled && <span>🗳️ {res.votesReceived} votos</span>}
+                  </div>
+
+                  {res.messages?.length > 0 && (
+                    <div className="mimic-result-messages">
+                      {res.messages.map((m, i) => (
+                        <span key={i} className="mimic-mini-quote">
+                          “{m.text}” — <em>{m.senderName}</em>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {!res.skipped && res.audioUrl && (
+                  <button
+                    type="button"
+                    className="mimic-btn-3d mimic-btn-lavender mimic-btn-sm"
+                    onClick={() => handleToggleResultReplay(res)}
+                  >
+                    {replayingResultPlayerId === res.playerId ? (
+                      <Pause className="h-4 w-4" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                  </button>
+                )}
               </div>
             ))}
           </div>
 
-          <div className="mt-8 flex justify-center gap-3">
+          <div className="mimic-next-round-bar">
+            {amIHost ? (
+              <button
+                type="button"
+                className="mimic-btn-3d mimic-btn-mint mimic-btn-xl"
+                onClick={handleNextStepFromResults}
+              >
+                {roundIndex + 1 < totalRounds ? (
+                  <>
+                    <span>¡SIGUIENTE RONDA!</span>
+                    <ArrowRight className="h-6 w-6" />
+                  </>
+                ) : (
+                  <>
+                    <Trophy className="h-6 w-6" />
+                    <span>¡VER RESUMEN DE LA PARTIDA!</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <p className="mimic-waiting-host">
+                Esperando a que el anfitrión avance a la siguiente ronda...
+              </p>
+            )}
+          </div>
+        </main>
+      )}
+
+      {/* ====================================================================
+          5. RESUMEN FINAL DE LA PARTIDA
+         ==================================================================== */}
+      {phase === 'SUMMARY' && (
+        <main className="mimic-main-container mimic-fade-in">
+          <div className="mimic-phase-banner">
+            <h2>🏆 ¡Resumen de la Partida!</h2>
+            <p>Así quedaron las posiciones y los momentos más divertidos</p>
+          </div>
+
+          {/* Tabla general de jugadores */}
+          <section className="mimic-summary-leaderboard">
+            {[...players]
+              .map((p) => ({
+                ...p,
+                finalScore: totalScores[p.id] || 0,
+              }))
+              .sort((a, b) => b.finalScore - a.finalScore)
+              .map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`mimic-summary-player ${idx === 0 ? 'is-champion' : ''}`}
+                >
+                  <span className="mimic-summary-pos">
+                    {idx === 0 ? '👑' : `#${idx + 1}`}
+                  </span>
+                  <SafePlayerAvatar avatar={p.avatar} name={p.name} size="md" />
+                  <div className="flex-1">
+                    <strong>{p.name}</strong>
+                  </div>
+                  <span className="mimic-points-badge">{p.finalScore} pts</span>
+                </div>
+              ))}
+          </section>
+
+          {/* Historial ronda por ronda con reproducción de mejores momentos */}
+          <section className="mimic-history-section">
+            <h3>
+              <Award className="inline h-5 w-5 text-[#FFD166]" /> Momentos por ronda
+            </h3>
+            <div className="mimic-history-grid">
+              {matchHistory.map((entry) => {
+                const topTake = entry.results.find((r) => !r.skipped && r.audioUrl);
+                return (
+                  <div key={entry.roundIndex} className="mimic-history-card">
+                    <div className="mimic-history-top">
+                      <span className="mimic-category-chip">
+                        Ronda {entry.roundIndex + 1}
+                      </span>
+                      <span>{entry.challenge?.emoji}</span>
+                    </div>
+                    <strong>{entry.challenge?.title}</strong>
+
+                    {topTake && (
+                      <div className="mimic-history-highlight">
+                        <span>
+                          Destacada: <strong>{topTake.playerName}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="mimic-btn-ghost mimic-btn-sm"
+                          onClick={() => handleToggleResultReplay(topTake)}
+                        >
+                          {replayingResultPlayerId === topTake.playerId ? (
+                            <Pause className="h-4 w-4" />
+                          ) : (
+                            <Play className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <div className="mimic-summary-actions">
+            {amIHost && (
+              <button
+                type="button"
+                className="mimic-btn-3d mimic-btn-blue"
+                onClick={handleRestartFullMatch}
+              >
+                <RefreshCw className="h-5 w-5" /> Volver a jugar
+              </button>
+            )}
             <button
               type="button"
-              disabled={!amIHost}
-              onClick={() => {
-                setPhase('lobby');
-                broadcastEvent('RETURN_TO_LOBBY');
-              }}
-              className="rounded-2xl bg-emerald-500 px-6 py-3 text-sm font-extrabold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mimic-btn-3d mimic-btn-mint"
+              onClick={handleGoToFinalPodium}
             >
-              Volver a la Sala (Jugar otra vez)
+              <Trophy className="h-5 w-5" /> Ir al Podio Final
             </button>
           </div>
-        </div>
+        </main>
       )}
     </div>
   );

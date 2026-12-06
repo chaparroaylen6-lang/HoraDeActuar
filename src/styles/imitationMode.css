@@ -1,0 +1,815 @@
+/* src/styles/imitationMode.css */
+
+.mimic-stage-shell {
+  min-height: 100vh;
+  width: 100%;
+  background: radial-gradient(circle at top, #27175c 0%, #150c34 65%, #0e0724 100%);
+  color: #ffffff;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  box-sizing: border-box;
+}
+
+.mimic-fade-in {
+  animation: mimicFadeIn 0.35s ease-out;
+}
+
+@keyframes mimicFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Barra superior */
+.mimic-topbar {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: rgba(21, 12, 52, 0.85);
+  border: 1.5px solid rgba(193, 179, 241, 0.25);
+  border-radius: 20px;
+  padding: 0.65rem 1rem;
+  backdrop-filter: blur(8px);
+}
+
+.mimic-round-pill,
+.mimic-room-badge,
+.mimic-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.mimic-round-pill {
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  color: #ffd166;
+}
+
+.mimic-room-badge {
+  background: rgba(193, 179, 241, 0.14);
+  color: #c1b3f1;
+}
+
+.mimic-timer-pill {
+  background: rgba(173, 241, 198, 0.18);
+  border: 1px solid rgba(173, 241, 198, 0.5);
+  color: #adf1c6;
+  font-variant-numeric: tabular-nums;
+}
+
+.mimic-timer-pill.is-urgent {
+  background: rgba(255, 107, 107, 0.25);
+  border-color: #ff6b6b;
+  color: #ff8fa3;
+  animation: mimicPulse 0.8s infinite;
+}
+
+/* Contenedor principal */
+.mimic-main-container {
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Botones 3D táctiles */
+.mimic-btn-3d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.78rem 1.35rem;
+  border-radius: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  font-weight: 900;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.mimic-btn-3d:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+}
+
+.mimic-btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.mimic-btn-3d:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.mimic-btn-blue {
+  background: #6bbbf6;
+  color: #150c34;
+  box-shadow: 0 4px 0 #2b6cb0;
+}
+
+.mimic-btn-pink {
+  background: #bc4ac6;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #701a75;
+}
+
+.mimic-btn-mint {
+  background: #adf1c6;
+  color: #150c34;
+  box-shadow: 0 4px 0 #2f855a;
+}
+
+.mimic-btn-lavender {
+  background: #c1b3f1;
+  color: #150c34;
+  box-shadow: 0 4px 0 #553c9a;
+}
+
+.mimic-btn-danger {
+  background: #ff4d6d;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #9f1239;
+}
+
+.mimic-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mimic-btn-sm {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.82rem;
+  border-radius: 12px;
+}
+
+.mimic-btn-xl {
+  padding: 1rem 2rem;
+  font-size: 1.15rem;
+  border-radius: 22px;
+}
+
+.mimic-btn-record-big {
+  padding: 1rem 1.8rem;
+  font-size: 1.08rem;
+  border-radius: 22px;
+}
+
+.is-pulsing {
+  animation: mimicPulse 1.1s infinite;
+}
+
+@keyframes mimicPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+/* Avatares */
+.mimic-avatar {
+  border-radius: 999px;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mimic-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mimic-avatar--xs {
+  width: 32px;
+  height: 32px;
+  border-width: 2px;
+}
+
+.mimic-avatar--sm {
+  width: 44px;
+  height: 44px;
+}
+
+.mimic-avatar--md {
+  width: 60px;
+  height: 60px;
+}
+
+.mimic-avatar--xl {
+  width: 108px;
+  height: 108px;
+  border-width: 4px;
+  border-color: #ffd166;
+}
+
+.mimic-avatar--fallback {
+  background: linear-gradient(135deg, #bc4ac6, #6bbbf6);
+  font-weight: 900;
+  color: #ffffff;
+}
+
+/* Tarjeta del desafío de la ronda */
+.mimic-challenge-card {
+  background: rgba(30, 18, 72, 0.92);
+  border: 2px solid var(--challenge-accent, #6bbbf6);
+  border-radius: 26px;
+  padding: 1.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.mimic-challenge-illustration {
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.9rem;
+  flex-shrink: 0;
+}
+
+.mimic-challenge-info {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.mimic-challenge-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mimic-category-chip,
+.mimic-duration-chip {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.mimic-category-chip {
+  background: rgba(188, 74, 198, 0.25);
+  border: 1px solid rgba(188, 74, 198, 0.6);
+  color: #f5d0fe;
+}
+
+.mimic-duration-chip {
+  background: rgba(107, 187, 246, 0.2);
+  color: #bae6fd;
+}
+
+.mimic-challenge-title {
+  margin: 0;
+  font-size: clamp(1.25rem, 3vw, 1.7rem);
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.mimic-challenge-desc {
+  margin: 0 0 0.35rem;
+  font-size: 0.92rem;
+  color: #c1b3f1;
+}
+
+/* Cabina de grabación personal */
+.mimic-recorder-card {
+  background: rgba(21, 12, 52, 0.9);
+  border: 2px solid rgba(193, 179, 241, 0.25);
+  border-radius: 26px;
+  padding: 1.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+.mimic-alert-error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(255, 77, 109, 0.2);
+  border: 1px solid #ff4d6d;
+  color: #fecdd3;
+  padding: 0.65rem 1rem;
+  border-radius: 14px;
+  font-size: 0.85rem;
+}
+
+.mimic-meter-wrapper {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.mimic-meter-status {
+  font-size: 0.85rem;
+}
+
+.mimic-meter-bar {
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.mimic-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #adf1c6, #ffd166, #ff4d6d);
+  transition: width 0.08s linear;
+}
+
+.mimic-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+}
+
+.mimic-confirmed-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.mimic-confirmed-badge {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: #adf1c6;
+  color: #150c34;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Grid de estados de jugadores */
+.mimic-players-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+}
+
+.mimic-player-status-card {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.mimic-player-status-card.is-confirmed {
+  border-color: #adf1c6;
+  background: rgba(173, 241, 198, 0.12);
+}
+
+.mimic-player-status-card.is-recording {
+  border-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.14);
+}
+
+.mimic-player-status-meta {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  font-size: 0.85rem;
+}
+
+.mimic-status-tag {
+  font-size: 0.76rem;
+  color: #c1b3f1;
+}
+
+/* Fase de reproducción grupal */
+.mimic-phase-banner {
+  text-align: center;
+}
+
+.mimic-phase-banner h2 {
+  margin: 0;
+  font-size: clamp(1.4rem, 3.5vw, 2rem);
+  font-weight: 900;
+  color: #ffd166;
+}
+
+.mimic-phase-banner p {
+  margin: 0.35rem 0 0;
+  color: #c1b3f1;
+}
+
+.mimic-spotlight-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(44, 26, 104, 0.95), rgba(21, 12, 52, 0.95));
+  border: 2.5px solid #ffd166;
+  border-radius: 28px;
+  padding: 1.75rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.mimic-now-playing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: #ffd166;
+  color: #150c34;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.mimic-spotlight-name {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 900;
+}
+
+.mimic-playback-progress-box {
+  width: min(460px, 100%);
+}
+
+.mimic-playback-bar {
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.mimic-playback-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6bbbf6, #adf1c6);
+  transition: width 0.15s linear;
+}
+
+/* Reacciones flotantes */
+.mimic-floating-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.mimic-floating-bubble {
+  position: absolute;
+  bottom: 20%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(21, 12, 52, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 16px;
+  padding: 0.35rem 0.65rem;
+  animation: mimicFloatUp 2.6s ease-out forwards;
+}
+
+.mimic-bubble-text {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #ffd166;
+}
+
+@keyframes mimicFloatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.8);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-160px) scale(1.05);
+  }
+}
+
+.mimic-reactions-dock {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.mimic-reaction-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem;
+}
+
+.mimic-reaction-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.mimic-reaction-btn:hover {
+  transform: scale(1.06);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mimic-reaction-count {
+  background: #ffd166;
+  color: #150c34;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.mimic-minimsg-form {
+  display: flex;
+  gap: 0.45rem;
+  width: min(420px, 100%);
+}
+
+.mimic-minimsg-form input {
+  flex: 1;
+  padding: 0.55rem 0.85rem;
+  border-radius: 14px;
+  border: 1.5px solid rgba(193, 179, 241, 0.35);
+  background: rgba(14, 7, 36, 0.85);
+  color: #ffffff;
+  font-size: 0.88rem;
+}
+
+.mimic-queue-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.mimic-queue-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.82rem;
+}
+
+.mimic-queue-chip.is-playing {
+  border-color: #ffd166;
+  background: rgba(255, 209, 102, 0.18);
+  font-weight: 800;
+}
+
+.mimic-queue-chip.is-heard {
+  opacity: 0.65;
+}
+
+/* Votación y Resultados */
+.mimic-voting-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.9rem;
+}
+
+.mimic-vote-card {
+  background: rgba(30, 18, 72, 0.9);
+  border: 2px solid rgba(193, 179, 241, 0.25);
+  border-radius: 22px;
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.mimic-vote-card.is-voted {
+  border-color: #adf1c6;
+  background: rgba(173, 241, 198, 0.14);
+}
+
+.mimic-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mimic-result-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1rem 1.15rem;
+  border-radius: 22px;
+  background: rgba(30, 18, 72, 0.9);
+  border: 1.5px solid rgba(193, 179, 241, 0.22);
+}
+
+.mimic-result-row.is-round-winner {
+  border-color: #ffd166;
+  background: linear-gradient(90deg, rgba(255, 209, 102, 0.16), rgba(30, 18, 72, 0.9));
+}
+
+.mimic-result-rank {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #ffd166;
+  min-width: 2rem;
+}
+
+.mimic-result-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.mimic-result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mimic-points-badge {
+  background: rgba(173, 241, 198, 0.2);
+  border: 1px solid rgba(173, 241, 198, 0.45);
+  color: #adf1c6;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.mimic-awards-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mimic-award-pill {
+  background: rgba(255, 209, 102, 0.2);
+  border: 1px solid rgba(255, 209, 102, 0.5);
+  color: #ffd166;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.mimic-result-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.82rem;
+  color: #c1b3f1;
+}
+
+.mimic-result-messages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.mimic-mini-quote {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.2rem 0.55rem;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+}
+
+.mimic-next-round-bar {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.5rem;
+}
+
+.mimic-waiting-host {
+  color: #c1b3f1;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Resumen final de partida */
+.mimic-summary-leaderboard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mimic-summary-player {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem 1.1rem;
+  border-radius: 20px;
+  background: rgba(30, 18, 72, 0.9);
+  border: 1.5px solid rgba(193, 179, 241, 0.22);
+}
+
+.mimic-summary-player.is-champion {
+  border-color: #ffd166;
+  background: rgba(255, 209, 102, 0.16);
+}
+
+.mimic-summary-pos {
+  font-size: 1.25rem;
+  font-weight: 900;
+  min-width: 2rem;
+}
+
+.mimic-history-section h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.mimic-history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.8rem;
+}
+
+.mimic-history-card {
+  background: rgba(21, 12, 52, 0.88);
+  border: 1.5px solid rgba(193, 179, 241, 0.22);
+  border-radius: 18px;
+  padding: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.mimic-history-top,
+.mimic-history-highlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mimic-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.85rem;
+  padding-top: 0.5rem;
+}

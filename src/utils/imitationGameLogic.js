@@ -1,110 +1,213 @@
 // src/utils/imitationGameLogic.js
-import { generateRandomAvatar } from './playerSession';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { buildDefaultAudioPool } from './defaultAudios';
 
-export function generateRoomCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 5; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
+export const REACTION_OPTIONS = [
+  { id: 'laugh', emoji: '😂', label: 'Me hizo reír', points: 25 },
+  { id: 'disaster', emoji: '😭', label: 'Qué desastre', points: 20 },
+  { id: 'star', emoji: '⭐', label: 'Excelente imitación', points: 35 },
+  { id: 'rofl', emoji: '🤣', label: 'No puedo más', points: 30 },
+];
+
+/**
+ * Elige un desafío aleatorio del catálogo evitando repetir audios ya usados.
+ */
+export function pickSharedRoundChallenge(catalog, usedIds = []) {
+  const pool = buildDefaultAudioPool(catalog);
+  if (pool.length === 0) return null;
+
+  const usedSet = new Set(usedIds);
+  const available = pool.filter((item) => !usedSet.has(item.id));
+  const candidates = available.length > 0 ? available : pool;
+
+  const randomIndex = Math.floor(Math.random() * candidates.length);
+  return candidates[randomIndex];
 }
 
 /**
- * Reparte audios a los jugadores garantizando que nadie reciba un audio subido por sí mismo
- * (siempre que existan audios de otros participantes).
+ * Convierte un Blob de audio a DataURL Base64 (respaldo si Storage falla).
  */
-export function assignAudiosForRound(players, audioPool, usedAudioIds = new Set()) {
-  const assignments = {};
-  let availablePool = audioPool.filter((a) => !usedAudioIds.has(a.id));
-
-  // Si ya se usaron todos los audios en rondas previas, reciclamos el banco completo
-  if (availablePool.length < players.length) {
-    availablePool = [...audioPool];
-  }
-
-  const remaining = [...availablePool];
-
-  for (const player of players) {
-    // Filtrar audios que NO pertenezcan a este jugador
-    let candidates = remaining.filter((a) => a.ownerId !== player.id);
-
-    // Fallback por si el anfitrión jugó solo con sus propios audios de prueba
-    if (candidates.length === 0) {
-      candidates = remaining.length > 0 ? remaining : audioPool;
-    }
-
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-    assignments[player.id] = chosen;
-
-    // Sacar el audio elegido de los disponibles de esta ronda para evitar duplicados
-    const idx = remaining.findIndex((a) => a.id === chosen.id);
-    if (idx !== -1) remaining.splice(idx, 1);
-  }
-
-  return assignments;
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
 }
 
-// Genera un sintetizador corto en WAV en memoria para probar el modo multijugador localmente
-export function createSampleSynthAudio(id, title, ownerId, ownerName, baseFreq = 260) {
-  const sampleRate = 22050;
-  const duration = 2.4;
-  const numSamples = Math.floor(sampleRate * duration);
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
-  const view = new DataView(buffer);
+/**
+ * Sube la grabación del jugador a Supabase Storage ('game-media') para obtener
+ * una URL pública rápida y compatible con todos los dispositivos.
+ * Si Storage falla o está offline, devuelve Base64 para enviarlo por Realtime.
+ */
+export async function uploadImitationTake({
+  blob,
+  roomCode,
+  roundIndex,
+  playerId,
+}) {
+  if (!blob) return null;
 
-  const writeString = (offset, str) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-  };
+  const cleanRoom = (roomCode || 'local').replace(/[^a-zA-Z0-9_-]/g, '');
+  const ext = (blob.type || '').includes('mp4') ? 'm4a' : 'webm';
+  const filePath = `imitation/${cleanRoom}/r${roundIndex}_${playerId}_${Date.now()}.${ext}`;
 
-  writeString(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeString(8, 'WAVE');
-  writeString(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeString(36, 'data');
-  view.setUint32(40, numSamples * 2, true);
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { error } = await supabase.storage
+        .from('game-media')
+        .upload(filePath, blob, {
+          contentType: blob.type || 'audio/webm',
+          upsert: true,
+        });
 
-  // Crea 3 sílabas entonadas distintas (sube y baja el tono) para probar tono y ritmo
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    let env = 0;
-    let freq = baseFreq;
-
-    if (t > 0.15 && t < 0.65) {
-      env = Math.sin(((t - 0.15) / 0.5) * Math.PI);
-      freq = baseFreq;
-    } else if (t > 0.85 && t < 1.35) {
-      env = Math.sin(((t - 0.85) / 0.5) * Math.PI);
-      freq = baseFreq * 1.35; // Sube el tono
-    } else if (t > 1.55 && t < 2.2) {
-      env = Math.sin(((t - 1.55) / 0.65) * Math.PI);
-      freq = baseFreq * 0.85; // Baja el tono
+      if (!error) {
+        const { data } = supabase.storage
+          .from('game-media')
+          .getPublicUrl(filePath);
+        if (data?.publicUrl) {
+          return {
+            audioUrl: data.publicUrl,
+            storagePath: filePath,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('[Imitation] Fallback a Base64 por error en Storage:', err);
     }
-
-    const sample = Math.sin(2 * Math.PI * freq * t) * env * 0.6;
-    view.setInt16(44 + i * 2, sample * 0x7fff, true);
   }
 
-  const blob = new Blob([buffer], { type: 'audio/wav' });
+  const fallbackUrl = await blobToDataUrl(blob);
   return {
-    id,
-    title,
-    ownerId,
-    ownerName,
-    url: URL.createObjectURL(blob),
+    audioUrl: fallbackUrl,
+    storagePath: null,
   };
 }
 
-export function createMockBotPlayers() {
-  return [
-    { id: 'bot-1', name: 'Sofi (Bot)', avatar: generateRandomAvatar(), score: 0, isBot: true },
-    { id: 'bot-2', name: 'Mateo (Bot)', avatar: generateRandomAvatar(), score: 0, isBot: true },
-  ];
+/**
+ * Limpia los audios temporales de la sala en Supabase Storage al salir.
+ */
+export async function cleanupImitationRoomStorage(storagePaths = []) {
+  const validPaths = storagePaths.filter(Boolean);
+  if (!validPaths.length || !isSupabaseConfigured || !supabase) return;
+
+  try {
+    await supabase.storage.from('game-media').remove(validPaths);
+  } catch (err) {
+    console.warn('[Imitation] No se pudieron limpiar archivos temporales:', err);
+  }
+}
+
+/**
+ * Calcula puntajes de la ronda y otorga distinciones divertidas a cada interpretación.
+ */
+export function computeRoundResults({
+  submissions = [],
+  reactions = [],
+  votes = {},
+}) {
+  const validTakes = submissions.filter((s) => !s.skipped && s.audioUrl);
+
+  // Contar votos recibidos por cada jugador: votes = { [voterId]: targetPlayerId }
+  const voteCounts = {};
+  Object.values(votes).forEach((targetId) => {
+    if (targetId) {
+      voteCounts[targetId] = (voteCounts[targetId] || 0) + 1;
+    }
+  });
+
+  const enriched = submissions.map((sub) => {
+    const playerReactions = reactions.filter(
+      (r) => r.targetPlayerId === sub.playerId
+    );
+
+    const laughCount = playerReactions.filter(
+      (r) => r.emoji === '😂' || r.emoji === '🤣'
+    ).length;
+    const starCount = playerReactions.filter((r) => r.emoji === '⭐').length;
+    const disasterCount = playerReactions.filter((r) => r.emoji === '😭').length;
+    const messageCount = playerReactions.filter((r) => Boolean(r.message)).length;
+    const votesReceived = voteCounts[sub.playerId] || 0;
+
+    const reactionPoints = playerReactions.reduce((acc, r) => {
+      const opt = REACTION_OPTIONS.find((o) => o.emoji === r.emoji);
+      return acc + (opt ? opt.points : 15);
+    }, 0);
+
+    const baseParticipation = sub.skipped ? 0 : 50;
+    const votePoints = votesReceived * 100;
+    const roundScore = baseParticipation + reactionPoints + votePoints;
+
+    return {
+      ...sub,
+      votesReceived,
+      laughCount,
+      starCount,
+      disasterCount,
+      messageCount,
+      totalReactions: playerReactions.length,
+      messages: playerReactions.filter((r) => r.message).map((r) => ({
+        senderName: r.senderName,
+        text: r.message,
+      })),
+      roundScore,
+      awards: [],
+    };
+  });
+
+  // Asignar distinciones de la ronda
+  if (validTakes.length > 0) {
+    const byStarsAndVotes = [...enriched]
+      .filter((p) => !p.skipped)
+      .sort(
+        (a, b) =>
+          b.votesReceived * 3 + b.starCount * 2 - (a.votesReceived * 3 + a.starCount * 2)
+      );
+
+    if (byStarsAndVotes[0] && (byStarsAndVotes[0].votesReceived > 0 || byStarsAndVotes[0].starCount > 0)) {
+      byStarsAndVotes[0].awards.push({
+        id: 'closest',
+        icon: '⭐',
+        title: 'La más parecida al original',
+      });
+    }
+
+    const byLaughs = [...enriched]
+      .filter((p) => !p.skipped)
+      .sort((a, b) => b.laughCount - a.laughCount);
+
+    if (byLaughs[0] && byLaughs[0].laughCount > 0) {
+      byLaughs[0].awards.push({
+        id: 'funniest',
+        icon: '😂',
+        title: 'La imitación más graciosa',
+      });
+    }
+
+    const byDrama = [...enriched]
+      .filter((p) => !p.skipped)
+      .sort((a, b) => b.disasterCount - a.disasterCount);
+
+    if (byDrama[0] && byDrama[0].disasterCount > 0) {
+      byDrama[0].awards.push({
+        id: 'dramatic',
+        icon: '🎭',
+        title: 'La interpretación más dramática',
+      });
+    }
+
+    const withoutAward = enriched.find(
+      (p) => !p.skipped && p.awards.length === 0 && (p.totalReactions > 0 || p.messageCount > 0)
+    );
+    if (withoutAward) {
+      withoutAward.awards.push({
+        id: 'unexpected',
+        icon: '🤯',
+        title: 'La más inesperada',
+      });
+    }
+  }
+
+  return enriched.sort((a, b) => b.roundScore - a.roundScore);
 }
