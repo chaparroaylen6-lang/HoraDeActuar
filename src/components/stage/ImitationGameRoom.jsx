@@ -88,6 +88,13 @@ function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
   );
 }
 
+function formatRoundTimer(totalSec) {
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function ImitationGameRoom({
   roomCode,
   players = [],
@@ -117,7 +124,7 @@ export function ImitationGameRoom({
   const [challengeDuration, setChallengeDuration] = useState(8);
   const [usedAudioIds, setUsedAudioIds] = useState([]);
   const [roundEndsAt, setRoundEndsAt] = useState(null);
-  const [secondsLeft, setSecondsLeft] = useState(15);
+  const [secondsLeft, setSecondsLeft] = useState(60);
 
   // Estados en vivo de los jugadores en la ronda
   // { [playerId]: 'pending' | 'recording' | 'confirmed' }
@@ -250,11 +257,10 @@ export function ImitationGameRoom({
       if (!chosen) return;
 
       const realDuration = await getAudioDurationSec(chosen.url);
-      const configuredSeconds = Number(settings.recordSeconds) || 0;
+      const configuredSeconds = Math.max(60, Number(settings.recordSeconds) || 60);
       const roundDuration = Math.max(
         configuredSeconds,
-        Math.ceil(realDuration) + 8,
-        12
+        Math.ceil(realDuration) + 15
       );
       const endsAt = Date.now() + roundDuration * 1000;
       const nextUsed = [...currentUsedIds, chosen.id];
@@ -1098,10 +1104,10 @@ export function ImitationGameRoom({
 
         {phase === 'RECORDING' && (
           <div
-            className={`mimic-timer-pill ${secondsLeft <= 5 ? 'is-urgent' : ''}`}
+            className={`mimic-timer-pill ${secondsLeft <= 10 ? 'is-urgent' : ''}`}
           >
             <Clock className="h-4 w-4" />
-            <span>{secondsLeft}s</span>
+            <span>{formatRoundTimer(secondsLeft)}</span>
           </div>
         )}
 

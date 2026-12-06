@@ -113,11 +113,11 @@ export default function App() {
   const [gameMode, setGameMode] = useState('imitation');
   const [settings, setSettings] = useState({
     totalRounds: 4,
-    recordSeconds: 8,
+    recordSeconds: 60,
     wheelEnabled: true,
+    votingEnabled: true,
     gameMode: 'imitation',
   });
-
   // Jugadores, puntajes y mejor clip para el podio
   const [localPlayerOverrides, setLocalPlayerOverrides] = useState({});
   const [bestClip, setBestClip] = useState(null);

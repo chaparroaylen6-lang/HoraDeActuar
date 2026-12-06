@@ -296,6 +296,81 @@ export function PartyLobby({
         </div>
 
         {settings.gameMode === 'imitation' && (
+          <div className="mb-4 flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-[#C1B3F1]/25 bg-white/5 p-3">
+            <div className="flex items-center justify-between text-xs font-extrabold text-[#C1B3F1]">
+              <span>⏱️ Tiempo para escuchar y grabar</span>
+              <span className="rounded-full bg-[#ADF1C6]/15 px-2.5 py-0.5 font-mono text-[#ADF1C6]">
+                {Math.max(60, Number(settings.recordSeconds) || 60)}s
+              </span>
+            </div>
+
+            {localPlayerId === hostId ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { label: '1 min', value: 60 },
+                  { label: '1:30 min', value: 90 },
+                  { label: '2 min', value: 120 },
+                  { label: '3 min', value: 180 },
+                ].map((preset) => {
+                  const isSelected =
+                    (Number(settings.recordSeconds) || 60) === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          recordSeconds: preset.value,
+                        })
+                      }
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-black transition-transform hover:scale-105 ${
+                        isSelected
+                          ? 'border-white bg-[#6BBBF6] text-[#150C34]'
+                          : 'border-white/20 bg-white/10 text-white'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={60}
+                    max={600}
+                    step={5}
+                    value={settings.recordSeconds ?? 60}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      onUpdateSettings({
+                        ...settings,
+                        recordSeconds: Number.isFinite(raw) ? raw : 60,
+                      });
+                    }}
+                    onBlur={(e) => {
+                      const clamped = Math.max(60, Number(e.target.value) || 60);
+                      onUpdateSettings({
+                        ...settings,
+                        recordSeconds: clamped,
+                      });
+                    }}
+                    className="w-20 rounded-xl border border-[#C1B3F1]/40 bg-[#150C34] px-2.5 py-1.5 text-center text-xs font-black text-white focus:border-[#ADF1C6] focus:outline-none"
+                    aria-label="Segundos personalizados (mínimo 60)"
+                  />
+                  <span className="text-[11px] font-bold text-[#C1B3F1]/80">seg</span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-[#C1B3F1]/75">
+                Configurado por el anfitrión (mínimo 60 segundos)
+              </p>
+            )}
+          </div>
+        )}
+
+        {settings.gameMode === 'imitation' && (
           <label className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3 py-2 text-sm">
             <span>🗳️ Votación al final de cada ronda</span>
             <input
