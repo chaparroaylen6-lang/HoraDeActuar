@@ -363,7 +363,7 @@ export function HomeScreen({
       {/* Suelo curvo decorativo inferior */}
       <div className="arcade-stage-floor pointer-events-none relative z-10 h-12 w-full rounded-t-[100%]" />
 
-      <Footer version="v1.0.0" kofiUrl="https://ko-fi.com/ciel_tropical" />
+      <Footer version="v1.0.1" kofiUrl="https://ko-fi.com/ciel_tropical" />
 
       <ShopModal
         isOpen={isShopOpen}
