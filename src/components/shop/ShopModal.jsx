@@ -1,4 +1,8 @@
 // src/components/shop/ShopModal.jsx
+import {
+  PlayerIdentityBadge,
+  AvatarWithWardrobe,
+} from '../common/PlayerIdentityBadge';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -272,13 +276,21 @@ export function ShopModal({
                           </span>
                         </div>
 
-                        <div className="my-2 flex h-16 items-center justify-center rounded-2xl bg-white/5 text-4xl">
+                        <div className="my-2 flex h-20 items-center justify-center rounded-2xl bg-white/5 text-4xl">
                           {item.previewStyle ? (
-                            <span
-                              className={`hda-shiny-name text-lg hda-name-${item.previewStyle}`}
-                            >
+                            <span className={`hda-shiny-name text-lg hda-name-${item.previewStyle}`}>
                               {item.icon} {playerName || 'Jugador'}
                             </span>
+                          ) : item.category === 'hat' || item.category === 'outfit' ? (
+                            <AvatarWithWardrobe
+                              name={playerName}
+                              avatar={playerAvatar}
+                              equippedIds={{
+                                ...economy.equipped,
+                                [item.category]: item.id,
+                              }}
+                              size="lg"
+                            />
                           ) : (
                             <span
                               className={

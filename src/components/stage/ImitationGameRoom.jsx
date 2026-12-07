@@ -34,15 +34,17 @@ import {
   buildDefaultAudioPool,
   getAudioDurationSec,
 } from '../../utils/defaultAudios';
-import { BonusWheelOverlay, WHEEL_OUTCOMES } from './BonusWheelOverlay';
 import { recordMatchCompletionRewards } from '../../utils/economyStore';
-import '../../styles/imitationMode.css';
 import { ChaosWheelStage } from './ChaosWheelStage';
 import {
   PlayerChaosStatusBadges,
   SABOTAGE_META,
 } from './SabotageVisualLayer';
+import '../../styles/imitationMode.css';
+
 const POST_AUDIO_REACTION_DELAY_MS = 3000;
+const EMPTY_LIST = [];
+const EMPTY_OBJECT = {};
 
 function formatRoundTimer(totalSec) {
   if (totalSec < 60) return `${totalSec}s`;
@@ -102,15 +104,39 @@ function SafePlayerAvatar({ avatar, name = 'Jugador', size = 'md' }) {
   );
 }
 
+function applyChaosWheelBonusesToResults(
+  rawResults,
+  nextRoundBuffs = {},
+  groupNextRoundPoints = 0
+) {
+  return rawResults.map((r) => {
+    if (r.skipped) return r;
+    let bonusFromWheel = 0;
+    const buff = nextRoundBuffs[r.playerId];
+    if (buff?.buffType === 'double_cap30') {
+      bonusFromWheel += Math.min(30, r.roundScore);
+    } else if (buff?.buffType === 'next_15') {
+      bonusFromWheel += 15;
+    }
+    if (groupNextRoundPoints > 0) {
+      bonusFromWheel += groupNextRoundPoints;
+    }
+    return {
+      ...r,
+      roundScore: r.roundScore + bonusFromWheel,
+    };
+  });
+}
+
 export function ImitationGameRoom({
   roomCode,
-  players = [],
+  players = EMPTY_LIST,
   currentPlayer,
   localPlayerId,
   amIHost = false,
-  settings = {},
-  initialAudios = [],
-  soundCatalog = [],
+  settings = EMPTY_OBJECT,
+  initialAudios = EMPTY_LIST,
+  soundCatalog = EMPTY_LIST,
   broadcastEvent,
   lastEvent,
   onGameEnd,
@@ -125,14 +151,13 @@ export function ImitationGameRoom({
 
   const totalRounds = Math.max(1, Number(settings.totalRounds) || 4);
   const votingEnabled = settings.votingEnabled !== false;
+  const wheelEnabled = settings.wheelEnabled !== false;
 
-  // Fases: 'RECORDING' | 'PLAYBACK' | 'VOTING' | 'RESULTS' | 'SUMMARY'
+  // Fases: 'RECORDING' | 'PLAYBACK' | 'VOTING' | 'RESULTS' | 'WHEEL' | 'SUMMARY'
   const [phase, setPhase] = useState('RECORDING');
   const [roundIndex, setRoundIndex] = useState(0);
   const [challenge, setChallenge] = useState(null);
   const [challengeDuration, setChallengeDuration] = useState(8);
-  const [activeWheelOutcome, setActiveWheelOutcome] = useState(null);
-  const [isWheelOverlayVisible, setIsWheelOverlayVisible] = useState(false);
   const [usedAudioIds, setUsedAudioIds] = useState([]);
   const [roundEndsAt, setRoundEndsAt] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(60);
@@ -180,6 +205,18 @@ export function ImitationGameRoom({
   const [roundResults, setRoundResults] = useState([]);
   const [replayingResultPlayerId, setReplayingResultPlayerId] = useState(null);
 
+  // Estados de la Ruleta del Caos
+  const [matchId] = useState(
+    () => `${roomCode || 'local'}-${Date.now().toString(36)}`
+  );
+  const [shields, setShields] = useState({});
+  const [nextRoundBuffs, setNextRoundBuffs] = useState({});
+  const [groupNextRoundPoints, setGroupNextRoundPoints] = useState(0);
+  const [activeSabotages, setActiveSabotages] = useState({});
+  const [lastSabotageTargetByAttacker, setLastSabotageTargetByAttacker] = useState({});
+  const [lastGlobalSabotageTarget, setLastGlobalSabotageTarget] = useState(null);
+  const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
+
   // Acumulado de toda la partida
   const [totalScores, setTotalScores] = useState({});
   const [matchHistory, setMatchHistory] = useState([]);
@@ -199,7 +236,6 @@ export function ImitationGameRoom({
   const processedEventRef = useRef(null);
   const autoAdvanceTimerRef = useRef(null);
   const hasBootstrappedRef = useRef(false);
-  // Candado que evita que un audio se vuelva a disparar cuando alguien reacciona
   const startedPlaybackTurnKeyRef = useRef('');
 
   const latestDataRef = useRef({
@@ -211,6 +247,8 @@ export function ImitationGameRoom({
     challenge,
     votingEnabled,
     playersCount: players.length,
+    nextRoundBuffs,
+    groupNextRoundPoints,
   });
   latestDataRef.current = {
     playbackQueue,
@@ -221,6 +259,8 @@ export function ImitationGameRoom({
     challenge,
     votingEnabled,
     playersCount: players.length,
+    nextRoundBuffs,
+    groupNextRoundPoints,
   };
 
   const stopAllAudios = useCallback(() => {
@@ -255,7 +295,7 @@ export function ImitationGameRoom({
   }, [stopAllAudios]);
 
   const resetLocalRoundState = useCallback(
-    (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds, wheelOutcome = null) => {
+    (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds) => {
       stopAllAudios();
       startedPlaybackTurnKeyRef.current = '';
       if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
@@ -267,8 +307,6 @@ export function ImitationGameRoom({
       setRoundIndex(nextRoundIdx);
       setChallenge(nextChallenge);
       setChallengeDuration(durationSec);
-      setActiveWheelOutcome(wheelOutcome);
-      setIsWheelOverlayVisible(Boolean(wheelOutcome));
       setUsedAudioIds(updatedUsedIds);
       setRoundEndsAt(endsAt);
       setPhase('RECORDING');
@@ -313,10 +351,7 @@ export function ImitationGameRoom({
         configuredSeconds,
         Math.ceil(realDuration) + 15
       );
-      const wheelOutcome = settings.wheelEnabled
-        ? WHEEL_OUTCOMES[Math.floor(Math.random() * WHEEL_OUTCOMES.length)]
-        : null;
-      const endsAt = wheelOutcome ? null : Date.now() + roundDuration * 1000;
+      const endsAt = Date.now() + roundDuration * 1000;
       const nextUsed = currentUsedIds.includes(chosen.id)
         ? currentUsedIds
         : [...currentUsedIds, chosen.id];
@@ -326,8 +361,7 @@ export function ImitationGameRoom({
         chosen,
         realDuration,
         endsAt,
-        nextUsed,
-        wheelOutcome
+        nextUsed
       );
 
       broadcastEvent('IMITATION_ROUND_START', {
@@ -337,24 +371,10 @@ export function ImitationGameRoom({
         challengeDuration: realDuration,
         roundEndsAt: endsAt,
         usedAudioIds: nextUsed,
-        wheelOutcome,
       });
     },
-    [catalog, settings.recordSeconds, settings.wheelEnabled, totalRounds, resetLocalRoundState, broadcastEvent]
+    [catalog, settings.recordSeconds, totalRounds, resetLocalRoundState, broadcastEvent]
   );
-
-  const handleWheelContinue = useCallback(() => {
-    if (!amIHost || !isWheelOverlayVisible) return;
-    const configuredSeconds = Math.max(60, Number(settings.recordSeconds) || 60);
-    const roundDuration = Math.max(
-      configuredSeconds,
-      Math.ceil(challengeDuration) + 15
-    );
-    const endsAt = Date.now() + roundDuration * 1000;
-    setIsWheelOverlayVisible(false);
-    setRoundEndsAt(endsAt);
-    broadcastEvent('IMITATION_WHEEL_CONTINUE', { roundEndsAt: endsAt });
-  }, [amIHost, isWheelOverlayVisible, settings.recordSeconds, challengeDuration, broadcastEvent]);
 
   useEffect(() => {
     if (hasBootstrappedRef.current) return;
@@ -380,46 +400,7 @@ export function ImitationGameRoom({
       setFloatingBubbles((prev) => prev.filter((b) => b.bubbleId !== bubbleId));
     }, 2600);
   }, []);
-  const wheelEnabled = settings.wheelEnabled !== false;
-  const [matchId] = useState(
-    () => `${roomCode || 'local'}-${Date.now().toString(36)}`
-  );
-  const [shields, setShields] = useState({});
-  const [nextRoundBuffs, setNextRoundBuffs] = useState({});
-  const [groupNextRoundPoints, setGroupNextRoundPoints] = useState(0);
-  const [activeSabotages, setActiveSabotages] = useState({});
-  const [lastSabotageTargetByAttacker, setLastSabotageTargetByAttacker] = useState({});
-  const [lastGlobalSabotageTarget, setLastGlobalSabotageTarget] = useState(null);
-  const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
-  const rawResults = computeRoundResults({
-      submissions: playbackQueue,
-      reactions,
-      votes,
-    });
 
-    // Aplicar bonificaciones de la Ruleta de la ronda anterior (tope +30 en x2, +15, Día de Suerte)
-    const results = rawResults.map((r) => {
-      if (r.skipped) return r;
-      let bonusFromWheel = 0;
-      const buff = nextRoundBuffs[r.playerId];
-      if (buff?.buffType === 'double_cap30') {
-        bonusFromWheel += Math.min(30, r.roundScore);
-      } else if (buff?.buffType === 'next_15') {
-        bonusFromWheel += 15;
-      }
-      if (groupNextRoundPoints > 0) {
-        bonusFromWheel += groupNextRoundPoints;
-      }
-      return {
-        ...r,
-        roundScore: r.roundScore + bonusFromWheel,
-      };
-    });
-
-    // Los efectos negativos y bonificaciones de ronda duran como máximo 1 ronda
-    setNextRoundBuffs({});
-    setGroupNextRoundPoints(0);
-    setActiveSabotages({});
   // Escuchar eventos en tiempo real de la sala
   useEffect(() => {
     if (!lastEvent || processedEventRef.current === lastEvent.receivedAt) return;
@@ -444,11 +425,13 @@ export function ImitationGameRoom({
         votes,
         votingEndsAt,
         roundResults,
-        activeWheelOutcome,
-        isWheelOverlayVisible,
         totalScores,
         matchHistory,
         roomCustomAudios,
+        shields,
+        nextRoundBuffs,
+        groupNextRoundPoints,
+        activeSabotages,
       });
     }
 
@@ -470,15 +453,17 @@ export function ImitationGameRoom({
       if (data.votes) setVotes(data.votes);
       if (data.votingEndsAt) setVotingEndsAt(data.votingEndsAt);
       if (data.roundResults) setRoundResults(data.roundResults);
-      if (data.activeWheelOutcome !== undefined) setActiveWheelOutcome(data.activeWheelOutcome);
-      if (typeof data.isWheelOverlayVisible === 'boolean') {
-        setIsWheelOverlayVisible(data.isWheelOverlayVisible);
-      }
       if (data.totalScores) setTotalScores(data.totalScores);
       if (data.matchHistory) setMatchHistory(data.matchHistory);
       if (Array.isArray(data.roomCustomAudios)) {
         setRoomCustomAudios(data.roomCustomAudios);
       }
+      if (data.shields) setShields(data.shields);
+      if (data.nextRoundBuffs) setNextRoundBuffs(data.nextRoundBuffs);
+      if (typeof data.groupNextRoundPoints === 'number') {
+        setGroupNextRoundPoints(data.groupNextRoundPoints);
+      }
+      if (data.activeSabotages) setActiveSabotages(data.activeSabotages);
     }
 
     if (type === 'IMITATION_CUSTOM_AUDIO_ADDED' && data?.audioEntry) {
@@ -494,14 +479,8 @@ export function ImitationGameRoom({
         data.challenge,
         data.challengeDuration || 8,
         data.roundEndsAt,
-        data.usedAudioIds || [],
-        data.wheelOutcome || null
+        data.usedAudioIds || []
       );
-    }
-
-    if (type === 'IMITATION_WHEEL_CONTINUE' && data?.roundEndsAt) {
-      setIsWheelOverlayVisible(false);
-      setRoundEndsAt(data.roundEndsAt);
     }
 
     if (type === 'IMITATION_PLAYER_STATUS' && data?.playerId) {
@@ -542,7 +521,6 @@ export function ImitationGameRoom({
     if (type === 'IMITATION_REACTION' && data?.reaction) {
       const incoming = data.reaction;
       setReactions((prev) => {
-        // Exigir máximo 1 reacción emoji y 1 mini-mensaje por ronda y persona
         const isDuplicateEmoji =
           incoming.emoji &&
           incoming.emoji !== '💬' &&
@@ -588,7 +566,15 @@ export function ImitationGameRoom({
       setRoundResults(data.results);
       if (data.totalScores) setTotalScores(data.totalScores);
       if (data.matchHistory) setMatchHistory(data.matchHistory);
+      setNextRoundBuffs({});
+      setGroupNextRoundPoints(0);
+      setActiveSabotages({});
       setPhase('RESULTS');
+    }
+
+    if (type === 'IMITATION_ENTER_WHEEL') {
+      stopAllAudios();
+      setPhase('WHEEL');
     }
 
     if (type === 'IMITATION_MATCH_SUMMARY' && data) {
@@ -614,11 +600,13 @@ export function ImitationGameRoom({
     votes,
     votingEndsAt,
     roundResults,
-    activeWheelOutcome,
-    isWheelOverlayVisible,
     totalScores,
     matchHistory,
     roomCustomAudios,
+    shields,
+    nextRoundBuffs,
+    groupNextRoundPoints,
+    activeSabotages,
     localPlayerId,
     broadcastEvent,
     resetLocalRoundState,
@@ -659,7 +647,7 @@ export function ImitationGameRoom({
         category: importCategory,
         transcript: importTranscript,
         roomCode,
-        uploaderName: currentPlayer.name,
+        uploaderName: currentPlayer?.name || 'Jugador',
       });
 
       if (!created) {
@@ -865,8 +853,8 @@ export function ImitationGameRoom({
       const submission = {
         roundIndex,
         playerId: localPlayerId,
-        playerName: currentPlayer.name,
-        playerAvatar: currentPlayer.avatar,
+        playerName: currentPlayer?.name || 'Jugador',
+        playerAvatar: currentPlayer?.avatar || null,
         audioUrl,
         duration,
         skipped: skipped || !audioUrl,
@@ -894,15 +882,15 @@ export function ImitationGameRoom({
       roomCode,
       roundIndex,
       localPlayerId,
-      currentPlayer.name,
-      currentPlayer.avatar,
+      currentPlayer?.name,
+      currentPlayer?.avatar,
       broadcastEvent,
     ]
   );
 
   // Temporizador de la fase de grabación + auto-envío al llegar a 0
   useEffect(() => {
-    if (phase !== 'RECORDING' || !roundEndsAt || isWheelOverlayVisible) return;
+    if (phase !== 'RECORDING' || !roundEndsAt) return;
 
     const interval = setInterval(() => {
       const remaining = Math.max(0, Math.ceil((roundEndsAt - Date.now()) / 1000));
@@ -933,7 +921,6 @@ export function ImitationGameRoom({
   }, [
     phase,
     roundEndsAt,
-    isWheelOverlayVisible,
     hasConfirmedTake,
     isSubmittingTake,
     localTakeBlob,
@@ -1018,11 +1005,21 @@ export function ImitationGameRoom({
           setPhase('VOTING');
           broadcastEvent('IMITATION_START_VOTING', { votingEndsAt: vEndsAt });
         } else {
-          const results = computeRoundResults({
+          const rawResults = computeRoundResults({
             submissions: snapshot.playbackQueue,
             reactions: snapshot.reactions,
             votes: {},
-          }).map((result) => applyWheelOutcome(result, activeWheelOutcome));
+          });
+          const results = applyChaosWheelBonusesToResults(
+            rawResults,
+            snapshot.nextRoundBuffs,
+            snapshot.groupNextRoundPoints
+          );
+
+          setNextRoundBuffs({});
+          setGroupNextRoundPoints(0);
+          setActiveSabotages({});
+
           const nextTotals = { ...snapshot.totalScores };
           results.forEach((r) => {
             nextTotals[r.playerId] = (nextTotals[r.playerId] || 0) + r.roundScore;
@@ -1047,7 +1044,7 @@ export function ImitationGameRoom({
         }
       }
     },
-    [amIHost, broadcastEvent, activeWheelOutcome]
+    [amIHost, broadcastEvent]
   );
 
   // Dispara el audio UNA sola vez por turno (inmune a re-renders por reacciones)
@@ -1132,7 +1129,6 @@ export function ImitationGameRoom({
   const handleManualReplayGroupAudio = () => {
     const audio = groupAudioRef.current;
     if (!audio || !currentPlaybackItem?.audioUrl || isGroupAudioPlaying) return;
-    // Evitar que al terminar una repetición manual vuelva a programar otro avance
     audio.onended = () => {
       setIsGroupAudioPlaying(false);
       setPlaybackProgress(100);
@@ -1144,7 +1140,6 @@ export function ImitationGameRoom({
       .catch(() => setIsGroupAudioPlaying(false));
   };
 
-  // Verificar si el jugador local ya reaccionó o mandó mensaje a ESTA persona en ESTA ronda
   const myReactionForCurrentTarget = useMemo(() => {
     if (!currentPlaybackItem) return null;
     return (
@@ -1174,10 +1169,7 @@ export function ImitationGameRoom({
 
   const handleSendReaction = (option, customText = '') => {
     if (!currentPlaybackItem) return;
-
-    // Bloquear si ya reaccionó con emoji a esta persona en esta ronda
     if (option && myReactionForCurrentTarget) return;
-    // Bloquear si ya envió mini-mensaje a esta persona en esta ronda
     if (!option && customText && myMessageForCurrentTarget) return;
 
     const reaction = {
@@ -1185,7 +1177,7 @@ export function ImitationGameRoom({
       roundIndex,
       targetPlayerId: currentPlaybackItem.playerId,
       senderId: localPlayerId,
-      senderName: currentPlayer.name,
+      senderName: currentPlayer?.name || 'Jugador',
       emoji: option?.emoji || '💬',
       label: option?.label || '',
       message: customText.trim().slice(0, 60),
@@ -1219,11 +1211,22 @@ export function ImitationGameRoom({
   };
 
   const finalizeRoundResultsAsHost = useCallback(() => {
-    const results = computeRoundResults({
+    const rawResults = computeRoundResults({
       submissions: playbackQueue,
       reactions,
       votes,
-    }).map((result) => applyWheelOutcome(result, activeWheelOutcome));
+    });
+
+    const results = applyChaosWheelBonusesToResults(
+      rawResults,
+      nextRoundBuffs,
+      groupNextRoundPoints
+    );
+
+    // Los efectos negativos y bonificaciones de ronda duran como máximo 1 ronda
+    setNextRoundBuffs({});
+    setGroupNextRoundPoints(0);
+    setActiveSabotages({});
 
     const nextTotals = { ...totalScores };
     results.forEach((r) => {
@@ -1253,11 +1256,12 @@ export function ImitationGameRoom({
     playbackQueue,
     reactions,
     votes,
+    nextRoundBuffs,
+    groupNextRoundPoints,
     totalScores,
     matchHistory,
     roundIndex,
     challenge,
-    activeWheelOutcome,
     broadcastEvent,
   ]);
 
@@ -1304,13 +1308,8 @@ export function ImitationGameRoom({
     }
   };
 
-  const handleNextStepFromResults = () => {
+  const handleAdvanceAfterWheel = useCallback(() => {
     if (!amIHost) return;
-    if (wheelEnabled) {
-      setPhase('WHEEL');
-      broadcastEvent('IMITATION_ENTER_WHEEL', { roundIndex });
-      return;
-    }
     const nextRound = roundIndex + 1;
     if (nextRound < totalRounds) {
       startNewRoundAsHost(nextRound, usedAudioIds);
@@ -1318,6 +1317,25 @@ export function ImitationGameRoom({
       setPhase('SUMMARY');
       broadcastEvent('IMITATION_MATCH_SUMMARY', { totalScores, matchHistory });
     }
+  }, [
+    amIHost,
+    roundIndex,
+    totalRounds,
+    startNewRoundAsHost,
+    usedAudioIds,
+    broadcastEvent,
+    totalScores,
+    matchHistory,
+  ]);
+
+  const handleNextStepFromResults = () => {
+    if (!amIHost) return;
+    if (wheelEnabled) {
+      setPhase('WHEEL');
+      broadcastEvent('IMITATION_ENTER_WHEEL', { roundIndex });
+      return;
+    }
+    handleAdvanceAfterWheel();
   };
 
   useEffect(() => {
@@ -1325,7 +1343,11 @@ export function ImitationGameRoom({
     completionRewardsRecordedRef.current = true;
     const awardsCount = matchHistory.reduce(
       (count, entry) =>
-        count + entry.results.reduce((roundCount, result) => roundCount + (result.awards?.length || 0), 0),
+        count +
+        entry.results.reduce(
+          (roundCount, result) => roundCount + (result.awards?.length || 0),
+          0
+        ),
       0
     );
     recordMatchCompletionRewards({
@@ -1341,6 +1363,12 @@ export function ImitationGameRoom({
     completionRewardsRecordedRef.current = false;
     setTotalScores({});
     setMatchHistory([]);
+    setShields({});
+    setNextRoundBuffs({});
+    setGroupNextRoundPoints(0);
+    setActiveSabotages({});
+    setLastSabotageTargetByAttacker({});
+    setLastGlobalSabotageTarget(null);
     startNewRoundAsHost(0, []);
   };
 
@@ -1605,7 +1633,6 @@ export function ImitationGameRoom({
                   'Escuchá el audio original y grabá tu mejor imitación.'}
               </p>
 
-              {/* Transcripción del desafío */}
               {challenge?.transcript && (
                 <div className="mimic-transcript-box">
                   <div className="mimic-transcript-header">
@@ -1922,7 +1949,6 @@ export function ImitationGameRoom({
               </>
             )}
 
-            {/* Reacciones (1 vez por ronda y persona) */}
             <div className="mimic-reactions-dock">
               <p className="mimic-reaction-limit-hint">
                 {myReactionForCurrentTarget
@@ -2175,7 +2201,12 @@ export function ImitationGameRoom({
                 className="mimic-btn-3d mimic-btn-mint mimic-btn-xl"
                 onClick={handleNextStepFromResults}
               >
-                {roundIndex + 1 < totalRounds ? (
+                {wheelEnabled ? (
+                  <>
+                    <Sparkles className="h-6 w-6" />
+                    <span>¡GIRAR RULETA DEL CAOS!</span>
+                  </>
+                ) : roundIndex + 1 < totalRounds ? (
                   <>
                     <span>¡SIGUIENTE RONDA!</span>
                     <ArrowRight className="h-6 w-6" />
@@ -2189,7 +2220,7 @@ export function ImitationGameRoom({
               </button>
             ) : (
               <p className="mimic-waiting-host">
-                Esperando a que el anfitrión avance a la siguiente ronda...
+                Esperando a que el anfitrión continúe...
               </p>
             )}
           </div>
@@ -2197,7 +2228,45 @@ export function ImitationGameRoom({
       )}
 
       {/* ====================================================================
-          5. RESUMEN FINAL DE LA PARTIDA
+          5. RULETA DEL CAOS (POST-RONDA)
+         ==================================================================== */}
+      {phase === 'WHEEL' && (
+        <ChaosWheelStage
+          matchId={matchId}
+          roundIndex={roundIndex}
+          totalRounds={totalRounds}
+          players={players}
+          localPlayerId={localPlayerId}
+          amIHost={amIHost}
+          totalScores={totalScores}
+          onUpdateTotalScores={setTotalScores}
+          shields={shields}
+          onUpdateShields={setShields}
+          nextRoundBuffs={nextRoundBuffs}
+          onUpdateNextRoundBuffs={setNextRoundBuffs}
+          groupNextRoundPoints={groupNextRoundPoints}
+          onUpdateGroupNextRoundPoints={setGroupNextRoundPoints}
+          activeSabotages={activeSabotages}
+          onUpdateActiveSabotages={setActiveSabotages}
+          lastSabotageTargetByAttacker={lastSabotageTargetByAttacker}
+          lastGlobalSabotageTarget={lastGlobalSabotageTarget}
+          onUpdateSabotageHistory={(attackerId, targetId) => {
+            setLastSabotageTargetByAttacker((prev) => ({
+              ...prev,
+              [attackerId]: targetId,
+            }));
+            setLastGlobalSabotageTarget(targetId);
+          }}
+          visualEffectsEnabled={visualEffectsEnabled}
+          onToggleVisualEffects={() => setVisualEffectsEnabled((prev) => !prev)}
+          broadcastEvent={broadcastEvent}
+          lastEvent={lastEvent}
+          onAdvanceAfterWheel={handleAdvanceAfterWheel}
+        />
+      )}
+
+      {/* ====================================================================
+          6. RESUMEN FINAL DE LA PARTIDA
          ==================================================================== */}
       {phase === 'SUMMARY' && (
         <main className="mimic-main-container mimic-fade-in">

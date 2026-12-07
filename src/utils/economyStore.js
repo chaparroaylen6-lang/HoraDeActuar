@@ -137,7 +137,7 @@ export const SHOP_CATALOG = [
     description: 'Compañero legendario con aura brillante que te acompaña a todas partes.',
   },
 
-  // --- SOMBREROS Y ACCESORIOS ---
+  // --- SOMBREROS Y ACCESORIOS (DIBUJADOS SOBRE LA CABEZA/OJOS DEL AVATAR) ---
   {
     id: 'hat-bow',
     name: 'Moño Rosa Coquette',
@@ -145,8 +145,8 @@ export const SHOP_CATALOG = [
     rarity: 'uncommon',
     price: 200,
     icon: '🎀',
-    overlayEmoji: '🎀',
-    description: 'Un moño pastel súper tierno para lucir en tu avatar.',
+    hatStyle: 'coquette_bow',
+    description: 'Moño pastel con lazos suaves colocado sobre el cabello.',
   },
   {
     id: 'hat-stars',
@@ -155,8 +155,8 @@ export const SHOP_CATALOG = [
     rarity: 'common',
     price: 150,
     icon: '⭐',
-    overlayEmoji: '🕶️',
-    description: 'Lentes con toda la actitud de estrella de doblaje.',
+    hatStyle: 'star_glasses',
+    description: 'Lentes de sol con marco dorado en forma de estrella.',
   },
   {
     id: 'hat-cat-ears',
@@ -165,8 +165,8 @@ export const SHOP_CATALOG = [
     rarity: 'uncommon',
     price: 280,
     icon: '😺',
-    overlayEmoji: '🐱',
-    description: 'Vincha con orejitas suaves para combinar con tu estilo.',
+    hatStyle: 'cat_ears',
+    description: 'Vincha con orejitas de gato negras y centro rosado.',
   },
   {
     id: 'hat-crown',
@@ -175,11 +175,11 @@ export const SHOP_CATALOG = [
     rarity: 'epic',
     price: 450,
     icon: '👑',
-    overlayEmoji: '👑',
-    description: 'Para el rey o la reina indiscutida de las imitaciones.',
+    hatStyle: 'royal_crown',
+    description: 'Corona real de oro con gemas para el rey o reina de la sala.',
   },
 
-  // --- ROPA Y PEINADOS ESPECIALES ---
+  // --- ROPA Y PEINADOS EXCLUSIVOS (VESTUARIO REAL EN EL AVATAR) ---
   {
     id: 'outfit-pajama',
     name: 'Pijama de Osito',
@@ -187,8 +187,8 @@ export const SHOP_CATALOG = [
     rarity: 'uncommon',
     price: 320,
     icon: '🧸',
-    badgeEmoji: '🧸',
-    description: 'Conjunto cómodo y adorable para partidas nocturnas con amigos.',
+    outfitStyle: 'bear_pajama',
+    description: 'Buzo polar marrón súper abrigado con cuello crema y orejitas de oso.',
   },
   {
     id: 'outfit-fantasy-hair',
@@ -197,8 +197,8 @@ export const SHOP_CATALOG = [
     rarity: 'epic',
     price: 480,
     icon: '🦄',
-    badgeEmoji: '🦄',
-    description: 'Estilo mágico con destellos lilas y celestes.',
+    hairStyle: 'pastel_fantasy',
+    description: 'Cabello degradado lila y rosa pastel con rodetes y destellos.',
   },
   {
     id: 'outfit-star-suit',
@@ -207,8 +207,8 @@ export const SHOP_CATALOG = [
     rarity: 'legendary',
     price: 950,
     icon: '✨',
-    badgeEmoji: '🌟',
-    description: 'Vestuario exclusivo de alfombra roja para el podio final.',
+    outfitStyle: 'star_tuxedo',
+    description: 'Saco azul noche de gala con solapas doradas y moño elegante.',
   },
 
   // --- TIENDA DE OBJETOS DIVERTIDOS (EFECTOS Y EMOTES) ---
