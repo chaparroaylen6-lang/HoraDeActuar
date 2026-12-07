@@ -26,7 +26,6 @@ import {
   toggleEquipShopItem,
   claimMissionReward,
 } from '../../utils/economyStore';
-import { PlayerIdentityBadge } from '../common/PlayerIdentityBadge';
 import '../../styles/shopAndCosmetics.css';
 
 export function ShopModal({
