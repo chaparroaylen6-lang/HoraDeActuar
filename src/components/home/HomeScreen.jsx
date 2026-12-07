@@ -15,7 +15,9 @@ import {
 } from 'lucide-react';
 import { AvatarRenderer } from '../avatar/AvatarRenderer';
 import { Footer } from '../common/Footer';
+import { ShopModal } from '../shop/ShopModal';
 import { DEFAULT_AVATAR, savePlayerProfile } from '../../utils/playerSession';
+import { getEconomyState } from '../../utils/economy';
 
 const GAME_MODES = [
   {
@@ -46,6 +48,7 @@ export function HomeScreen({
   defaultGameMode = 'imitation',
   onChangeName,
   onOpenAvatarEditor,
+  onCosmeticsChanged,
   onCreateRoom,
   onJoinRoom,
   isLoading = false,
@@ -53,6 +56,8 @@ export function HomeScreen({
 }) {
   const [nameInput, setNameInput] = useState(playerName);
   const [selectedMode, setSelectedMode] = useState(defaultGameMode);
+  const [isShopOpen, setIsShopOpen] = useState(false);
+  const [coinsBalance, setCoinsBalance] = useState(() => getEconomyState().coins);
   const [roomCodeInput, setRoomCodeInput] = useState(() => {
     if (initialRoomCode) return initialRoomCode.toUpperCase();
     const params = new URLSearchParams(window.location.search);
@@ -209,6 +214,17 @@ export function HomeScreen({
               <UserPen className="h-4 w-4" />
               Personalizar Avatar
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsShopOpen(true)}
+              className="btn-game-3d inline-flex items-center gap-2 rounded-2xl border-2 border-white/80 bg-[#FFD166] px-4 py-2 text-xs font-black text-[#150C34]"
+            >
+              <span>🛍️ La Tiendita</span>
+              <span className="rounded-full bg-[#150C34] px-2 py-0.5 font-mono text-[#FFD166]">
+                🪙 {coinsBalance}
+              </span>
+            </button>
           </div>
         </section>
 
@@ -348,6 +364,20 @@ export function HomeScreen({
       <div className="arcade-stage-floor pointer-events-none relative z-10 h-12 w-full rounded-t-[100%]" />
 
       <Footer version="v1.0.0" kofiUrl="https://ko-fi.com/ciel_tropical" />
+
+      <ShopModal
+        isOpen={isShopOpen}
+        onClose={() => {
+          setIsShopOpen(false);
+          setCoinsBalance(getEconomyState().coins);
+        }}
+        playerName={playerName}
+        playerAvatar={playerAvatar}
+        onCosmeticsChanged={(nextEquipped) => {
+          setCoinsBalance(getEconomyState().coins);
+          onCosmeticsChanged?.(nextEquipped);
+        }}
+      />
     </div>
   );
 }

@@ -34,6 +34,8 @@ import {
   buildDefaultAudioPool,
   getAudioDurationSec,
 } from '../../utils/defaultAudios';
+import { BonusWheelOverlay, WHEEL_OUTCOMES } from './BonusWheelOverlay';
+import { recordMatchCompletionRewards } from '../../utils/economyStore';
 import '../../styles/imitationMode.css';
 
 const POST_AUDIO_REACTION_DELAY_MS = 3000;
@@ -125,6 +127,8 @@ export function ImitationGameRoom({
   const [roundIndex, setRoundIndex] = useState(0);
   const [challenge, setChallenge] = useState(null);
   const [challengeDuration, setChallengeDuration] = useState(8);
+  const [activeWheelOutcome, setActiveWheelOutcome] = useState(null);
+  const [isWheelOverlayVisible, setIsWheelOverlayVisible] = useState(false);
   const [usedAudioIds, setUsedAudioIds] = useState([]);
   const [roundEndsAt, setRoundEndsAt] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(60);
@@ -176,6 +180,7 @@ export function ImitationGameRoom({
   const [totalScores, setTotalScores] = useState({});
   const [matchHistory, setMatchHistory] = useState([]);
   const uploadedPathsRef = useRef([]);
+  const completionRewardsRecordedRef = useRef(false);
 
   // Refs de audio y control
   const refAudioRef = useRef(null);
@@ -246,7 +251,7 @@ export function ImitationGameRoom({
   }, [stopAllAudios]);
 
   const resetLocalRoundState = useCallback(
-    (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds) => {
+    (nextRoundIdx, nextChallenge, durationSec, endsAt, updatedUsedIds, wheelOutcome = null) => {
       stopAllAudios();
       startedPlaybackTurnKeyRef.current = '';
       if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
@@ -258,6 +263,8 @@ export function ImitationGameRoom({
       setRoundIndex(nextRoundIdx);
       setChallenge(nextChallenge);
       setChallengeDuration(durationSec);
+      setActiveWheelOutcome(wheelOutcome);
+      setIsWheelOverlayVisible(Boolean(wheelOutcome));
       setUsedAudioIds(updatedUsedIds);
       setRoundEndsAt(endsAt);
       setPhase('RECORDING');
@@ -302,7 +309,10 @@ export function ImitationGameRoom({
         configuredSeconds,
         Math.ceil(realDuration) + 15
       );
-      const endsAt = Date.now() + roundDuration * 1000;
+      const wheelOutcome = settings.wheelEnabled
+        ? WHEEL_OUTCOMES[Math.floor(Math.random() * WHEEL_OUTCOMES.length)]
+        : null;
+      const endsAt = wheelOutcome ? null : Date.now() + roundDuration * 1000;
       const nextUsed = currentUsedIds.includes(chosen.id)
         ? currentUsedIds
         : [...currentUsedIds, chosen.id];
@@ -312,7 +322,8 @@ export function ImitationGameRoom({
         chosen,
         realDuration,
         endsAt,
-        nextUsed
+        nextUsed,
+        wheelOutcome
       );
 
       broadcastEvent('IMITATION_ROUND_START', {
@@ -322,10 +333,24 @@ export function ImitationGameRoom({
         challengeDuration: realDuration,
         roundEndsAt: endsAt,
         usedAudioIds: nextUsed,
+        wheelOutcome,
       });
     },
-    [catalog, settings.recordSeconds, totalRounds, resetLocalRoundState, broadcastEvent]
+    [catalog, settings.recordSeconds, settings.wheelEnabled, totalRounds, resetLocalRoundState, broadcastEvent]
   );
+
+  const handleWheelContinue = useCallback(() => {
+    if (!amIHost || !isWheelOverlayVisible) return;
+    const configuredSeconds = Math.max(60, Number(settings.recordSeconds) || 60);
+    const roundDuration = Math.max(
+      configuredSeconds,
+      Math.ceil(challengeDuration) + 15
+    );
+    const endsAt = Date.now() + roundDuration * 1000;
+    setIsWheelOverlayVisible(false);
+    setRoundEndsAt(endsAt);
+    broadcastEvent('IMITATION_WHEEL_CONTINUE', { roundEndsAt: endsAt });
+  }, [amIHost, isWheelOverlayVisible, settings.recordSeconds, challengeDuration, broadcastEvent]);
 
   useEffect(() => {
     if (hasBootstrappedRef.current) return;
@@ -376,6 +401,8 @@ export function ImitationGameRoom({
         votes,
         votingEndsAt,
         roundResults,
+        activeWheelOutcome,
+        isWheelOverlayVisible,
         totalScores,
         matchHistory,
         roomCustomAudios,
@@ -400,6 +427,10 @@ export function ImitationGameRoom({
       if (data.votes) setVotes(data.votes);
       if (data.votingEndsAt) setVotingEndsAt(data.votingEndsAt);
       if (data.roundResults) setRoundResults(data.roundResults);
+      if (data.activeWheelOutcome !== undefined) setActiveWheelOutcome(data.activeWheelOutcome);
+      if (typeof data.isWheelOverlayVisible === 'boolean') {
+        setIsWheelOverlayVisible(data.isWheelOverlayVisible);
+      }
       if (data.totalScores) setTotalScores(data.totalScores);
       if (data.matchHistory) setMatchHistory(data.matchHistory);
       if (Array.isArray(data.roomCustomAudios)) {
@@ -420,8 +451,14 @@ export function ImitationGameRoom({
         data.challenge,
         data.challengeDuration || 8,
         data.roundEndsAt,
-        data.usedAudioIds || []
+        data.usedAudioIds || [],
+        data.wheelOutcome || null
       );
+    }
+
+    if (type === 'IMITATION_WHEEL_CONTINUE' && data?.roundEndsAt) {
+      setIsWheelOverlayVisible(false);
+      setRoundEndsAt(data.roundEndsAt);
     }
 
     if (type === 'IMITATION_PLAYER_STATUS' && data?.playerId) {
@@ -534,6 +571,8 @@ export function ImitationGameRoom({
     votes,
     votingEndsAt,
     roundResults,
+    activeWheelOutcome,
+    isWheelOverlayVisible,
     totalScores,
     matchHistory,
     roomCustomAudios,
@@ -820,7 +859,7 @@ export function ImitationGameRoom({
 
   // Temporizador de la fase de grabación + auto-envío al llegar a 0
   useEffect(() => {
-    if (phase !== 'RECORDING' || !roundEndsAt) return;
+    if (phase !== 'RECORDING' || !roundEndsAt || isWheelOverlayVisible) return;
 
     const interval = setInterval(() => {
       const remaining = Math.max(0, Math.ceil((roundEndsAt - Date.now()) / 1000));
@@ -851,6 +890,7 @@ export function ImitationGameRoom({
   }, [
     phase,
     roundEndsAt,
+    isWheelOverlayVisible,
     hasConfirmedTake,
     isSubmittingTake,
     localTakeBlob,
@@ -939,7 +979,7 @@ export function ImitationGameRoom({
             submissions: snapshot.playbackQueue,
             reactions: snapshot.reactions,
             votes: {},
-          });
+          }).map((result) => applyWheelOutcome(result, activeWheelOutcome));
           const nextTotals = { ...snapshot.totalScores };
           results.forEach((r) => {
             nextTotals[r.playerId] = (nextTotals[r.playerId] || 0) + r.roundScore;
@@ -964,7 +1004,7 @@ export function ImitationGameRoom({
         }
       }
     },
-    [amIHost, broadcastEvent]
+    [amIHost, broadcastEvent, activeWheelOutcome]
   );
 
   // Dispara el audio UNA sola vez por turno (inmune a re-renders por reacciones)
@@ -1140,7 +1180,7 @@ export function ImitationGameRoom({
       submissions: playbackQueue,
       reactions,
       votes,
-    });
+    }).map((result) => applyWheelOutcome(result, activeWheelOutcome));
 
     const nextTotals = { ...totalScores };
     results.forEach((r) => {
@@ -1174,6 +1214,7 @@ export function ImitationGameRoom({
     matchHistory,
     roundIndex,
     challenge,
+    activeWheelOutcome,
     broadcastEvent,
   ]);
 
@@ -1234,8 +1275,25 @@ export function ImitationGameRoom({
     }
   };
 
+  useEffect(() => {
+    if (phase !== 'SUMMARY' || completionRewardsRecordedRef.current) return;
+    completionRewardsRecordedRef.current = true;
+    const awardsCount = matchHistory.reduce(
+      (count, entry) =>
+        count + entry.results.reduce((roundCount, result) => roundCount + (result.awards?.length || 0), 0),
+      0
+    );
+    recordMatchCompletionRewards({
+      mode: 'imitation',
+      roundsCompleted: roundIndex + 1,
+      totalRounds,
+      awardsCount,
+    });
+  }, [phase, roundIndex, totalRounds, matchHistory]);
+
   const handleRestartFullMatch = () => {
     if (!amIHost) return;
+    completionRewardsRecordedRef.current = false;
     setTotalScores({});
     setMatchHistory([]);
     startNewRoundAsHost(0, []);

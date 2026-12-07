@@ -1,0 +1,208 @@
+/* src/styles/shopAndCosmetics.css */
+
+/* ============================================================================
+   1. NOMBRES DE USUARIO CON BRILLOS (BRONCE, PLATA, DIAMANTE, ARCOÍRIS, GALÁCTICO)
+   ============================================================================ */
+.hda-shiny-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.hda-name-bronze {
+  background: linear-gradient(110deg, #b45309 15%, #f59e0b 45%, #fde68a 52%, #92400e 85%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+  animation: hdaShimmerSlide 3s linear infinite;
+}
+
+.hda-name-silver {
+  background: linear-gradient(110deg, #94a3b8 15%, #f8fafc 48%, #cbd5e1 55%, #64748b 85%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 12px rgba(248, 250, 252, 0.45);
+  animation: hdaShimmerSlide 2.6s linear infinite;
+}
+
+.hda-name-diamond {
+  background: linear-gradient(110deg, #38bdf8 10%, #ffffff 45%, #a5f3fc 55%, #0284c7 90%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.75));
+  animation: hdaShimmerSlide 2.1s linear infinite;
+}
+
+.hda-name-rainbow {
+  background: linear-gradient(
+    90deg,
+    #ff6b6b,
+    #ffd166,
+    #4ade80,
+    #38bdf8,
+    #c084fc,
+    #ff6b6b
+  );
+  background-size: 250% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+  animation: hdaShimmerSlide 2.4s linear infinite;
+}
+
+.hda-name-galactic {
+  background: linear-gradient(
+    110deg,
+    #c084fc 0%,
+    #f472b6 30%,
+    #ffffff 50%,
+    #38bdf8 70%,
+    #818cf8 100%
+  );
+  background-size: 240% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 9px rgba(192, 132, 252, 0.9));
+  animation: hdaShimmerSlide 1.9s linear infinite;
+}
+
+@keyframes hdaShimmerSlide {
+  to {
+    background-position: 220% center;
+  }
+}
+
+/* ============================================================================
+   2. MASCOTAS ACOMPAÑANTES ANIMADAS
+   ============================================================================ */
+.hda-pet-companion {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(21, 12, 52, 0.85);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  font-size: 1.25rem;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  user-select: none;
+}
+
+.hda-pet-kitty {
+  animation: hdaPetSleep 2.6s ease-in-out infinite;
+}
+
+.hda-pet-kitty::after {
+  content: 'zZ';
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  font-size: 0.6rem;
+  font-weight: 900;
+  color: #bae6fd;
+  animation: hdaZzzFloat 2.6s ease-in-out infinite;
+}
+
+.hda-pet-ghost {
+  animation: hdaPetFloat 2.2s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(165, 243, 252, 0.45);
+}
+
+.hda-pet-bunny {
+  animation: hdaPetHop 1.25s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}
+
+.hda-pet-dragon {
+  animation: hdaPetFloat 2s ease-in-out infinite;
+  border-color: #fbbf24;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.55);
+}
+
+@keyframes hdaPetSleep {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.06, 0.94) rotate(-3deg);
+  }
+}
+
+@keyframes hdaZzzFloat {
+  0% {
+    opacity: 0;
+    transform: translate(0, 2px) scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(3px, -4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -9px) scale(0.85);
+  }
+}
+
+@keyframes hdaPetFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes hdaPetHop {
+  0%, 100% {
+    transform: translateY(0) scaleY(1);
+  }
+  20% {
+    transform: translateY(2px) scaleY(0.88);
+  }
+  50% {
+    transform: translateY(-8px) scaleY(1.08);
+  }
+}
+
+/* ============================================================================
+   3. RULETA DE PUNTOS Y SABOTAJES
+   ============================================================================ */
+.hda-wheel-disc {
+  width: 240px;
+  height: 240px;
+  border-radius: 999px;
+  border: 6px solid #ffd166;
+  box-shadow: 0 0 35px rgba(255, 209, 102, 0.45), inset 0 0 20px rgba(0, 0, 0, 0.45);
+  background: conic-gradient(
+    #bc4ac6 0deg 60deg,
+    #6bbbf6 60deg 120deg,
+    #ff4d6d 120deg 180deg,
+    #adf1c6 180deg 240deg,
+    #fbbf24 240deg 300deg,
+    #818cf8 300deg 360deg
+  );
+  position: relative;
+  transition: transform 3.2s cubic-bezier(0.15, 0.85, 0.2, 1);
+}
+
+.hda-wheel-pointer {
+  width: 0;
+  height: 0;
+  border-left: 14px solid transparent;
+  border-right: 14px solid transparent;
+  border-top: 24px solid #ffd166;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
+  margin-bottom: -8px;
+  z-index: 10;
+}

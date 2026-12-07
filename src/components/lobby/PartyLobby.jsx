@@ -10,14 +10,10 @@ import {
   SlidersHorizontal,
   Sparkles,
   Music,
-  Upload,
-  PackagePlus,
-  Trash2,
-  X,
 } from 'lucide-react';
 import { StagePedestal, EmptyStageSlot } from './StagePedestal';
 import { LobbySettingsModal } from './LobbySettingsModal';
-import { DEFAULT_AUDIOS } from '../../utils/defaultAudios';
+import { AudioPacksModal } from './AudioPacksModal';
 
 const QUICK_EMOTES = [
   { emoji: '👋', text: '¡Hola!' },
@@ -46,8 +42,8 @@ export function PartyLobby({
   maxPlayers = 10,
   minPlayersToStart = 2,
   settings = { totalRounds: 4, recordSeconds: 12, wheelEnabled: true },
-  audioPool: externalAudioPool,
-  onUpdateAudioPool,
+  audioCatalog,
+  onUpdateAudioCatalog,
   incomingReaction = null,
   onToggleReady,
   onStartGame,
@@ -59,19 +55,8 @@ export function PartyLobby({
 }) {
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [audioModalOpen, setAudioModalOpen] = useState(false);
-  const [internalAudioPool, setInternalAudioPool] = useState(DEFAULT_AUDIOS);
+  const [isAudioModalOpen, setIsAudioModalOpen] = useState(false);
   const [reactionsMap, setReactionsMap] = useState({});
-
-  const audioPool = externalAudioPool ?? internalAudioPool;
-  const setAudioPool = (updater) => {
-    const next = typeof updater === 'function' ? updater(audioPool) : updater;
-    if (onUpdateAudioPool) {
-      onUpdateAudioPool(next);
-    } else {
-      setInternalAudioPool(next);
-    }
-  };
 
   const localPlayer = players.find((p) => p.id === localPlayerId);
   const isHost = Boolean(hostId && localPlayerId === hostId);
@@ -122,30 +107,6 @@ export function PartyLobby({
       triggerBubble(localPlayerId, emote);
     }
     onSendQuickEmote?.(emote);
-  };
-
-  const handleUploadLocalAudio = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const objectUrl = URL.createObjectURL(file);
-    const title = file.name.replace(/\.[^/.]+$/, '');
-    setAudioPool((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        title,
-        ownerId: localPlayerId,
-        ownerName: localPlayer?.name || 'Jugador',
-        url: objectUrl,
-      },
-    ]);
-    e.target.value = '';
-  };
-
-  const handleLoadPresetPack = () => {
-    const existingIds = new Set(audioPool.map((a) => a.id));
-    const toAdd = DEFAULT_AUDIOS.filter((a) => !existingIds.has(a.id));
-    setAudioPool((prev) => [...prev, ...toAdd]);
   };
 
   const emptySlotsCount = Math.max(0, Math.min(maxPlayers, 6) - players.length);
@@ -235,11 +196,11 @@ export function PartyLobby({
           {settings.gameMode !== 'dubbing' && (
             <button
               type="button"
-              onClick={() => setAudioModalOpen(true)}
+              onClick={() => setIsAudioModalOpen(true)}
               className="lobby-btn-3d flex items-center gap-1.5 rounded-2xl border border-emerald-300/40 bg-emerald-600/85 px-3 py-2 text-xs font-black text-white shadow-[0_3px_0_#065F46]"
             >
               <Music className="h-4 w-4" />
-              <span>Audios ({audioPool.length})</span>
+              <span>Audios ({audioCatalog?.length || 23})</span>
             </button>
           )}
 
@@ -475,74 +436,14 @@ export function PartyLobby({
         </div>
       </footer>
 
-      {/* Modal rápido del Banco de Audios desde la Sala de Espera */}
-      {audioModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-xl rounded-3xl border-2 border-purple-400/40 bg-[#1B103A] p-6 text-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div>
-                <h3 className="text-lg font-black">Banco de Audios ({audioPool.length})</h3>
-                <p className="text-xs text-purple-200">
-                  Carga el paquete predeterminado con un clic o añade tus propios audios.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAudioModalOpen(false)}
-                className="rounded-xl bg-white/10 p-2 text-purple-200 hover:bg-white/20"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleLoadPresetPack}
-                className="flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-purple-500"
-              >
-                <PackagePlus className="h-4 w-4" />
-                Cargar paquete predeterminado
-              </button>
-
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-emerald-400">
-                <Upload className="h-4 w-4" />
-                Subir audio propio
-                <input
-                  type="file"
-                  accept="audio/*"
-                  onChange={handleUploadLocalAudio}
-                  className="sr-only"
-                />
-              </label>
-            </div>
-
-            <div className="mt-4 max-h-64 space-y-2 overflow-y-auto pr-1">
-              {audioPool.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-white">{item.title}</p>
-                    <p className="text-[11px] text-purple-300">{item.ownerName}</p>
-                  </div>
-                  <audio controls src={item.url} className="h-8 w-36" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAudioPool((prev) => prev.filter((a) => a.id !== item.id))
-                    }
-                    className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/20"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <AudioPacksModal
+        isOpen={isAudioModalOpen}
+        onClose={() => setIsAudioModalOpen(false)}
+        roomCode={roomCode}
+        playerName={localPlayer?.name || 'Jugador'}
+        baseAudios={audioCatalog}
+        onAudiosUpdated={onUpdateAudioCatalog}
+      />
 
       {/* Modal de configuración */}
       <LobbySettingsModal

@@ -17,6 +17,8 @@ import { ImitationGameRoom } from './components/stage/ImitationGameRoom';
 import { DubbingGameRoom } from './components/cinema/DubbingGameRoom';
 import { FinalPodium } from './components/game/FinalPodium';
 import logoImg from './imgs/logo.png';
+import { buildDefaultAudioPool } from './utils/defaultAudios';
+import { getEconomyState } from './utils/economyStore';
 
 // ============================================================================
 // 1. CARGA AUTOMÁTICA DE AUDIOS EN src/audios/
@@ -102,6 +104,9 @@ export default function App() {
     name: session.name || '',
     avatar: session.avatar || DEFAULT_AVATAR,
   }));
+  const [equippedCosmetics, setEquippedCosmetics] = useState(
+    () => getEconomyState().equipped
+  );
 
   // Pantallas: 'HOME' | 'AVATAR' | 'LOBBY' | 'GAME' | 'PODIUM'
   const [screen, setScreen] = useState('HOME');
@@ -111,6 +116,9 @@ export default function App() {
   const [roomCode, setRoomCode] = useState('');
   const [isRoomCreator, setIsRoomCreator] = useState(false);
   const [gameMode, setGameMode] = useState('imitation');
+  const [activeAudioCatalog, setActiveAudioCatalog] = useState(() =>
+    buildDefaultAudioPool(SOUND_CATALOG)
+  );
   const [settings, setSettings] = useState({
     totalRounds: 4,
     recordSeconds: 60,
@@ -130,13 +138,20 @@ export default function App() {
       id: session.playerId,
       name: profile.name || 'Jugador',
       avatar: profile.avatar,
+      equippedCosmetics,
     }),
-    [session.playerId, profile.name, profile.avatar]
+    [session.playerId, profile.name, profile.avatar, equippedCosmetics]
   );
 
   // Manejar eventos entrantes de la sala
   const handleRoomEvent = useCallback(
     (type, data) => {
+      if (type === 'SYNC_CUSTOM_AUDIOS' && Array.isArray(data?.audios)) {
+        setActiveAudioCatalog((prev) =>
+          buildDefaultAudioPool([...data.audios, ...prev])
+        );
+      }
+
       if (type === 'FULL_ROOM_SYNC' && data) {
         if (data.gameMode) {
           setGameMode(data.gameMode);
@@ -203,6 +218,7 @@ export default function App() {
       gameMode,
       screen,
       settings,
+      activeAudioCatalog,
     },
     onEvent: handleRoomEvent,
   });
@@ -281,7 +297,7 @@ export default function App() {
       ...prev,
       [session.playerId]: { ...(prev[session.playerId] || {}), isReady: nextReady },
     }));
-    updatePlayerPresence({ isReady: nextReady });
+    updatePlayerPresence({ isReady: nextReady, equippedCosmetics });
   };
 
   const handleUpdateSettings = (nextSettings) => {
@@ -404,7 +420,11 @@ export default function App() {
           savePlayerProfile(cleanName, finalAvatar);
           setProfile({ name: cleanName, avatar: finalAvatar });
           if (roomCode) {
-            updatePlayerPresence({ name: cleanName, avatar: finalAvatar });
+            updatePlayerPresence({
+              name: cleanName,
+              avatar: finalAvatar,
+              equippedCosmetics,
+            });
           }
           setScreen(avatarReturnScreen);
         }}
@@ -422,6 +442,13 @@ export default function App() {
         maxPlayers={10}
         minPlayersToStart={1}
         settings={{ ...settings, gameMode }}
+        audioCatalog={activeAudioCatalog}
+        onUpdateAudioCatalog={(updatedPool, newlyAdded) => {
+          setActiveAudioCatalog(updatedPool);
+          if (newlyAdded?.length > 0) {
+            broadcastEvent('SYNC_CUSTOM_AUDIOS', { audios: newlyAdded });
+          }
+        }}
         onToggleReady={handleToggleReady}
         onStartGame={handleStartGame}
         onEditAvatar={() => {
@@ -444,8 +471,8 @@ export default function App() {
       isHost: amIHost,
       amIHost,
       settings,
-      initialAudios: SOUND_CATALOG,
-      soundCatalog: SOUND_CATALOG,
+      initialAudios: activeAudioCatalog,
+      soundCatalog: activeAudioCatalog,
       broadcastEvent,
       lastEvent,
       onGameEnd: handleGameFinished,
