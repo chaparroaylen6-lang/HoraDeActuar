@@ -17,7 +17,12 @@ import { AvatarRenderer } from '../avatar/AvatarRenderer';
 import { Footer } from '../common/Footer';
 import { ShopModal } from '../shop/ShopModal';
 import { DEFAULT_AVATAR, savePlayerProfile } from '../../utils/playerSession';
-import { getEconomyState } from '../../utils/economy';
+// Por esto:
+import {
+  getEconomyState,
+  canClaimDailyReward,
+  claimDailyReward,
+} from '../../utils/economyStore';
 
 const GAME_MODES = [
   {
