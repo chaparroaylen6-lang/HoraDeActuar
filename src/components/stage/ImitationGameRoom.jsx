@@ -37,7 +37,11 @@ import {
 import { BonusWheelOverlay, WHEEL_OUTCOMES } from './BonusWheelOverlay';
 import { recordMatchCompletionRewards } from '../../utils/economyStore';
 import '../../styles/imitationMode.css';
-
+import { ChaosWheelStage } from './ChaosWheelStage';
+import {
+  PlayerChaosStatusBadges,
+  SABOTAGE_META,
+} from './SabotageVisualLayer';
 const POST_AUDIO_REACTION_DELAY_MS = 3000;
 
 function formatRoundTimer(totalSec) {
@@ -376,7 +380,46 @@ export function ImitationGameRoom({
       setFloatingBubbles((prev) => prev.filter((b) => b.bubbleId !== bubbleId));
     }, 2600);
   }, []);
+  const wheelEnabled = settings.wheelEnabled !== false;
+  const [matchId] = useState(
+    () => `${roomCode || 'local'}-${Date.now().toString(36)}`
+  );
+  const [shields, setShields] = useState({});
+  const [nextRoundBuffs, setNextRoundBuffs] = useState({});
+  const [groupNextRoundPoints, setGroupNextRoundPoints] = useState(0);
+  const [activeSabotages, setActiveSabotages] = useState({});
+  const [lastSabotageTargetByAttacker, setLastSabotageTargetByAttacker] = useState({});
+  const [lastGlobalSabotageTarget, setLastGlobalSabotageTarget] = useState(null);
+  const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
+  const rawResults = computeRoundResults({
+      submissions: playbackQueue,
+      reactions,
+      votes,
+    });
 
+    // Aplicar bonificaciones de la Ruleta de la ronda anterior (tope +30 en x2, +15, Día de Suerte)
+    const results = rawResults.map((r) => {
+      if (r.skipped) return r;
+      let bonusFromWheel = 0;
+      const buff = nextRoundBuffs[r.playerId];
+      if (buff?.buffType === 'double_cap30') {
+        bonusFromWheel += Math.min(30, r.roundScore);
+      } else if (buff?.buffType === 'next_15') {
+        bonusFromWheel += 15;
+      }
+      if (groupNextRoundPoints > 0) {
+        bonusFromWheel += groupNextRoundPoints;
+      }
+      return {
+        ...r,
+        roundScore: r.roundScore + bonusFromWheel,
+      };
+    });
+
+    // Los efectos negativos y bonificaciones de ronda duran como máximo 1 ronda
+    setNextRoundBuffs({});
+    setGroupNextRoundPoints(0);
+    setActiveSabotages({});
   // Escuchar eventos en tiempo real de la sala
   useEffect(() => {
     if (!lastEvent || processedEventRef.current === lastEvent.receivedAt) return;
@@ -1263,15 +1306,17 @@ export function ImitationGameRoom({
 
   const handleNextStepFromResults = () => {
     if (!amIHost) return;
+    if (wheelEnabled) {
+      setPhase('WHEEL');
+      broadcastEvent('IMITATION_ENTER_WHEEL', { roundIndex });
+      return;
+    }
     const nextRound = roundIndex + 1;
     if (nextRound < totalRounds) {
       startNewRoundAsHost(nextRound, usedAudioIds);
     } else {
       setPhase('SUMMARY');
-      broadcastEvent('IMITATION_MATCH_SUMMARY', {
-        totalScores,
-        matchHistory,
-      });
+      broadcastEvent('IMITATION_MATCH_SUMMARY', { totalScores, matchHistory });
     }
   };
 
@@ -1722,11 +1767,16 @@ export function ImitationGameRoom({
               const status = submissions[p.id]
                 ? 'confirmed'
                 : playerStatuses[p.id] || 'pending';
+              const playerSabotage = activeSabotages[p.id] || null;
+              const sabotageCardClass =
+                visualEffectsEnabled && playerSabotage
+                  ? SABOTAGE_META[playerSabotage.sabotageType]?.className || ''
+                  : '';
 
               return (
                 <div
                   key={p.id}
-                  className={`mimic-player-status-card is-${status}`}
+                  className={`mimic-player-status-card is-${status} ${sabotageCardClass}`}
                 >
                   <SafePlayerAvatar avatar={p.avatar} name={p.name} size="sm" />
                   <div className="mimic-player-status-meta">
@@ -1739,6 +1789,13 @@ export function ImitationGameRoom({
                         : '⏳ Pendiente'}
                     </span>
                   </div>
+                  <PlayerChaosStatusBadges
+                    hasShield={Boolean(shields[p.id])}
+                    nextRoundBuff={nextRoundBuffs[p.id]}
+                    groupNextRoundPts={groupNextRoundPoints}
+                    activeSabotage={playerSabotage}
+                    visualEffectsEnabled={visualEffectsEnabled}
+                  />
                 </div>
               );
             })}

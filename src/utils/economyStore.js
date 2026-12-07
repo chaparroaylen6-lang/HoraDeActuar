@@ -502,3 +502,13 @@ export function resolveEquippedCosmetics(equippedIds = {}) {
     effect: findItem(equippedIds.effect),
   };
 }
+// Agregar al final de src/utils/economyStore.js
+export function addCoinsToWallet(amount) {
+  const safeAmount = Math.max(0, Math.floor(Number(amount) || 0));
+  if (safeAmount <= 0) return getEconomyState();
+  const state = getEconomyState();
+  return saveEconomyState({
+    ...state,
+    coins: state.coins + safeAmount,
+  });
+}

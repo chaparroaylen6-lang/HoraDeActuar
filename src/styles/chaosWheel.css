@@ -1,0 +1,87 @@
+/* src/styles/chaosWheel.css */
+
+.chaos-wheel-assembly {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 280px;
+  height: 292px;
+}
+
+.chaos-wheel-needle {
+  width: 0;
+  height: 0;
+  border-left: 15px solid transparent;
+  border-right: 15px solid transparent;
+  border-top: 26px solid #ffd166;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.75));
+  margin-bottom: -10px;
+  z-index: 12;
+}
+
+.chaos-wheel-rotor {
+  width: 268px;
+  height: 268px;
+  border-radius: 999px;
+  border: 6px solid #ffd166;
+  box-shadow: 0 0 36px rgba(255, 209, 102, 0.38), 0 12px 28px rgba(0, 0, 0, 0.55);
+  transition: transform 3.05s cubic-bezier(0.14, 0.86, 0.22, 1);
+  overflow: hidden;
+}
+
+/* Partículas de confeti al revelar resultado */
+.chaos-confetti-layer {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+}
+
+.chaos-confetti-piece {
+  position: absolute;
+  top: -12px;
+  width: 10px;
+  height: 16px;
+  border-radius: 3px;
+  animation: chaosConfettiFall 2.4s ease-in forwards;
+}
+
+@keyframes chaosConfettiFall {
+  0% {
+    transform: translateY(0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(95vh) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+/* Efectos visuales cómicos de 1 ronda (no afectan controles ni legibilidad) */
+.chaos-sabotage-banana {
+  animation: chaosBananaWobble 2.2s ease-in-out infinite;
+}
+
+.chaos-sabotage-ghost {
+  box-shadow: 0 0 18px rgba(236, 72, 153, 0.45);
+}
+
+.chaos-sabotage-confusion {
+  border-style: dashed !important;
+  border-color: #f472b6 !important;
+}
+
+@keyframes chaosBananaWobble {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-1.5deg);
+  }
+  75% {
+    transform: rotate(1.5deg);
+  }
+}
